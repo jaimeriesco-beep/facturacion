@@ -53,6 +53,13 @@
       </tr>
     {% endfor %}
     </tbody>
+    <tfoot><tr class="fila-suma">
+      <td colspan="5"><strong>Suma{% if suma.n > documentos|length %} de los {{ suma.n }} documentos filtrados (todas las páginas){% else %} ({{ suma.n }} documento{{ suma.n|pluralize }}){% endif %}</strong>
+        <div class="suave">Neto {{ suma.neto|clp }}{% if suma.exento %} · exento {{ suma.exento|clp }}{% endif %} · IVA {{ suma.iva|clp }}{% if not cotizaciones %} · las notas de crédito restan{% if suma.fuera %}; no suma {{ suma.fuera }} borrador{{ suma.fuera|pluralize:"es" }}, anulado{{ suma.fuera|pluralize }}, guía{{ suma.fuera|pluralize }} o prueba{{ suma.fuera|pluralize }}{% endif %}{% endif %}</div></td>
+      <td class="num" data-rotulo="Total"><strong>{{ suma.total|clp }}</strong></td>
+      <td class="num" data-rotulo="Saldo"><strong>{% if cotizaciones %}—{% else %}{{ suma.saldo|clp }}{% endif %}</strong></td>
+      {% if not cotizaciones %}<td></td>{% endif %}<td></td>
+    </tr></tfoot>
   </table>
   {% include "core/_paginas.html" %}
   {% else %}<div class="vacio">{% if cotizaciones %}Aún no hay cotizaciones.{% else %}No hay documentos con esos filtros.{% endif %}</div>{% endif %}

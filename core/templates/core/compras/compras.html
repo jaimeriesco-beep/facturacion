@@ -75,6 +75,14 @@
       </tr>
     {% endfor %}
     </tbody>
+    <tfoot><tr class="fila-suma">
+      <td class="c-sel"></td>
+      <td colspan="4"><strong>Suma{% if suma.n > compras|length %} de las {{ suma.n }} compras filtradas (todas las páginas){% else %} ({{ suma.n }} documento{{ suma.n|pluralize }}){% endif %}</strong>
+        <div class="suave">Las notas de crédito restan{% if suma.anuladas %}; no suma {{ suma.anuladas }} anulada{{ suma.anuladas|pluralize }}{% endif %}</div></td>
+      <td class="num" data-rotulo="Neto"><strong>{{ suma.neto|clp }}</strong></td>
+      <td class="num" data-rotulo="Total"><strong>{{ suma.total|clp }}</strong></td>
+      <td data-rotulo="Por pagar"><span class="suave">Por pagar</span><br><strong>{{ por_pagar|clp }}</strong></td>
+    </tr></tfoot>
   </table>
   {% include "core/_paginas.html" %}
   {% else %}<div class="vacio">No hay compras con estos filtros.</div>{% endif %}

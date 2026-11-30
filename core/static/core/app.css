@@ -617,3 +617,7 @@ tr:target td { background: var(--verde-claro); transition: background 1.5s; }
 .conc-manual { background: #eef3fb; color: #1f5fae; }
 .conc-no { background: #f1f2ef; color: var(--suave); }
 .conc-linea { margin-top: 4px; }
+
+/* Fila de suma al final de ventas y compras (todo lo filtrado, no solo la página) */
+tfoot .fila-suma td { border-top: 2px solid var(--borde); border-bottom: 0; background: var(--fondo); padding-top: 12px; padding-bottom: 12px; vertical-align: top; }
+tfoot .fila-suma .suave { font-size: 12px; font-weight: normal; margin-top: 2px; }

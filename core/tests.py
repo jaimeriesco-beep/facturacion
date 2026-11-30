@@ -2587,3 +2587,37 @@ class ImpuestosTests(Base):
         e = imp.estimacion_f29(self.soc, 2026, 10)
         self.assertEqual((e["debito"], e["credito"], e["iva"], e["retenciones"], e["total"]),
                          (19000, 9500, 9500, 15250, 24750))
+
+
+class SumaListadosTests(Base):
+    def test_ventas_y_compras_suman_todo_lo_filtrado(self):
+        from .models import Compra, Proveedor
+        for i in range(3):
+            self.factura(folio=100 + i, emision=date(2026, 10, 5))         # 119.000 c/u
+        self.factura(folio=200, emision=date(2026, 11, 5))
+        self.factura()                                                     # borrador: no suma
+        if True:
+            from .paginas import paginar
+            viejo, paginar.__defaults__ = paginar.__defaults__, (2,)
+            try:
+                r = self.client.get(reverse("documentos"))
+                self.assertEqual(len(r.context["documentos"]), 2)
+                s = r.context["suma"]
+                self.assertEqual((s["n"], s["total"], s["neto"], s["iva"], s["fuera"]), (5, 476000, 400000, 76000, 1))
+                self.assertContains(r, "Suma de los 5 documentos filtrados")
+                r = self.client.get(reverse("documentos"), {"mes": "2026-10"})
+                self.assertEqual((r.context["suma"]["n"], r.context["suma"]["total"], r.context["suma"]["saldo"]),
+                                 (3, 357000, 357000))
+            finally:
+                paginar.__defaults__ = viejo
+        prov = Proveedor.objects.create(sociedad=self.soc, rut="76192083-9", razon_social="Proveedor")
+        Compra.objects.create(sociedad=self.soc, proveedor=prov, tipo=33, folio=1, periodo="2026-10",
+                              fecha_emision=date(2026, 10, 1), neto=50000, iva=9500, total=59500)
+        Compra.objects.create(sociedad=self.soc, proveedor=prov, tipo=61, folio=2, periodo="2026-11",
+                              fecha_emision=date(2026, 11, 1), neto=10000, iva=1900, total=11900)
+        Compra.objects.create(sociedad=self.soc, proveedor=prov, tipo=33, folio=3, periodo="2026-11", estado_rcv="anulada",
+                              fecha_emision=date(2026, 11, 1), neto=99000, iva=0, total=99000)
+        s = self.client.get(reverse("compras")).context["suma"]
+        self.assertEqual((s["n"], s["neto"], s["total"], s["anuladas"]), (3, 40000, 47600, 1))
+        s = self.client.get(reverse("compras"), {"periodo": "2026-10"}).context["suma"]
+        self.assertEqual((s["n"], s["total"]), (1, 59500))

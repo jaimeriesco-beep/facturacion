@@ -476,11 +476,28 @@ def documentos(request, cotizaciones=False):
                                        eliminado_el__isnull=False).first() if deshacer else None)
     pagina, ctx_paginas = paginar(request, qs)
     return render(request, "core/documentos.html", {
-        "documentos": list(pagina), **ctx_paginas, "deshacer": deshacer,
+        "documentos": list(pagina), **ctx_paginas, "deshacer": deshacer, "suma": _suma_documentos(qs, cotizaciones),
         "tipos": [t for t in TIPOS if t[0] != COTIZACION],
         "estados": Documento.ESTADOS[:2], "tipo": tipo, "estado": estado, "q": q,
         "meses": [(m, f"{MESES[int(m[5:]) - 1].capitalize()} {m[:4]}") for m in meses], "mes": mes,
         "cotizaciones": cotizaciones, "COTIZACION": COTIZACION, "conciliacion": conciliacion})
+
+
+def _suma_documentos(filas, cotizaciones=False):
+    """Totales de todo lo filtrado (no solo la página visible). Las notas de crédito restan; las guías de
+    despacho y los borradores, anulados y documentos de prueba no se suman (no son ventas)."""
+    suma = {"n": 0, "neto": 0, "exento": 0, "iva": 0, "total": 0, "saldo": 0, "fuera": 0}
+    for d in filas:
+        suma["n"] += 1
+        if not cotizaciones and (d.tipo == GUIA or d.estado != Documento.EMITIDO or d.es_prueba):
+            suma["fuera"] += 1
+            continue
+        signo = -1 if d.tipo == NOTA_CREDITO else 1
+        for campo in ("neto", "exento", "iva", "total"):
+            suma[campo] += signo * getattr(d, campo)
+        if d.estado_cobro:
+            suma["saldo"] += max(d.saldo, 0)
+    return suma
 
 
 def _editar_con_lineas(request, form, lineas, al_guardar, contexto):

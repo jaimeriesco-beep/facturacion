@@ -97,6 +97,9 @@ def compras(request):
         "sin_categoria": sum(1 for c in filas if not c.categoria_id),
         "por_categoria": _por_categoria(filas),
         "retenciones": sum(c.retencion for c in filas if c.estado_rcv != "anulada"),
+        "suma": {"n": len(filas), "neto": sum(c.signo * (c.neto + c.exento) for c in filas if c.estado_rcv != "anulada"),
+                 "total": sum(c.signo * c.total for c in filas if c.estado_rcv != "anulada"),
+                 "anuladas": sum(1 for c in filas if c.estado_rcv == "anulada")},
     })
 
 

@@ -2052,6 +2052,88 @@ class FacturasAntiguasTests(Base):
         self.assertEqual((x["mov"], [d.folio for d, _ in x["asignaciones"]], x["como"]), (nuevo, [22], "historial"))
 
 
+INFORME_BHE_HTML = """<html><body><table>
+<tr><td colspan=4>Boleta</td><td colspan=3>Emisor</td><td colspan=3>Honorarios</td><td>Observar</td></tr>
+<tr><th>Ver</th><th>N&deg;</th><th>Estado</th><th>Fecha</th><th>Rut</th><th>Nombre o Raz&oacute;n Social</th><th>Soc. Prof.</th>
+<th>Brutos</th><th>Retenido</th><th>Pagado</th><th>Boleta</th></tr>
+<tr><td></td><td>101</td><td>VIG</td><td>03/11/2026</td><td>12.345.678-5</td><td>JUAN PEREZ SOTO</td><td>NO</td>
+<td>200.000</td><td>30.500</td><td>169.500</td><td>IR</td></tr>
+<tr><td></td><td>7</td><td>VIG</td><td>15/11/2026</td><td>11.111.111-1</td><td>ANA DISENO GRAFICO</td><td>NO</td>
+<td>100.000</td><td>15.250</td><td>84.750</td><td>IR</td></tr>
+<tr><td></td><td>8</td><td>ANU</td><td>16/11/2026</td><td>11.111.111-1</td><td>ANA DISENO GRAFICO</td><td>NO</td>
+<td>50.000</td><td>7.625</td><td>42.375</td><td>IR</td></tr>
+<tr><td colspan=7>Totales*</td><td>300.000</td><td>45.750</td><td>254.250</td><td></td></tr>
+</table></body></html>"""
+
+
+def pdf_informe_bhe():
+    """PDF con la estructura del «Informe mensual de boletas recibidas» (datos inventados)."""
+    import io
+    from reportlab.lib.pagesizes import letter
+    from reportlab.pdfgen import canvas
+    salida = io.BytesIO()
+    c = canvas.Canvas(salida, pagesize=letter)
+    c.setFont("Helvetica", 8)
+    y = 700
+    c.drawString(40, y, "Informe mensual de boletas recibidas"); y -= 20
+    c.drawString(40, y, "N° Estado Fecha Rut Nombre o Razón Social Soc. Prof. Brutos Retenido Pagado Boleta"); y -= 14
+    for fila in ("101 VIG 03/11/2026 12345678-5 JUAN PEREZ SOTO NO 200.000 30.500 169.500 IR",
+                 "7 VIG 15/11/2026 11111111-1 ANA DISENO GRAFICO NO 100.000 15.250 84.750 IR"):
+        c.drawString(40, y, fila); y -= 14
+    c.drawString(40, y, "Totales* 300.000 45.750 254.250")
+    c.save()
+    return salida.getvalue()
+
+
+class HonorariosTests(Base):
+    def subir(self, contenido, nombre="InformeBHE.xls"):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return self.client.post(reverse("compras_honorarios"), {
+            "accion": "importar", "archivos": [SimpleUploadedFile(nombre, contenido)]})
+
+    def test_importa_planilla_del_sii_sin_duplicar_y_con_anuladas(self):
+        from .models import BOLETA_HONORARIOS, Compra
+        r = self.subir(INFORME_BHE_HTML.encode("latin-1"))
+        self.assertContains(r, "2 nuevas")
+        b = Compra.objects.get(folio=101)
+        self.assertEqual((b.tipo, b.exento, b.retencion, b.total, b.gasto, b.saldo, b.periodo, b.iva),
+                         (BOLETA_HONORARIOS, 200000, 30500, 169500, 200000, 169500, "2026-11", 0))
+        self.assertEqual(str(b), "Boleta de honorarios N° 101")
+        self.assertEqual(b.proveedor.razon_social, "JUAN PEREZ SOTO")
+        self.assertContains(self.subir(INFORME_BHE_HTML.encode("latin-1")), "2 ya estaban")
+        self.assertEqual(Compra.objects.count(), 2)
+        # Si después se anula en el SII, queda marcada y deja de contar como gasto y deuda.
+        anulada = INFORME_BHE_HTML.replace("<td>7</td><td>VIG</td>", "<td>7</td><td>ANU</td>")
+        self.subir(anulada.encode())
+        ana = Compra.objects.get(folio=7)
+        self.assertEqual((ana.estado_rcv, ana.gasto, ana.saldo, ana.estado_pago), ("anulada", 0, 0, "anulada"))
+        r = self.client.get(reverse("compras"), {"tipo": "honorarios"})
+        self.assertEqual(r.context["retenciones"], 30500)
+        self.assertEqual(r.context["gasto"], 200000)
+        r = self.client.get(reverse("compras_honorarios"))
+        self.assertEqual(r.context["meses"][0]["retencion"], 30500)
+
+    def test_lee_csv_y_pdf(self):
+        from .honorarios import leer
+        csv = ("N°;Estado;Fecha;Rut;Nombre o Razón Social;Soc. Prof.;Brutos;Retenido;Pagado\n"
+               "101;VIG;03/11/2026;12.345.678-5;JUAN PEREZ SOTO;NO;200.000;30.500;169.500\n")
+        self.assertEqual(leer(csv.encode("cp1252"))[0]["bruto"], "200.000")
+        filas = leer(pdf_informe_bhe())
+        self.assertEqual([(f["folio"], f["rut"], f["pagado"]) for f in filas],
+                         [("101", "12345678-5", "169.500"), ("7", "11111111-1", "84.750")])
+        self.assertContains(self.subir(pdf_informe_bhe(), "informe.pdf"), "2 nuevas")
+
+    def test_registro_manual_calcula_la_retencion_del_anio(self):
+        from .models import Compra
+        self.client.post(reverse("compras_honorarios"), {"accion": "manual", "rut": "12.345.678-5",
+                                                        "nombre": "Juan Pérez", "folio": 55,
+                                                        "fecha": "2026-11-20", "bruto": 100000})
+        c = Compra.objects.get(folio=55)
+        self.assertEqual((c.retencion, c.total, c.gasto), (15250, 84750, 100000))
+        r = self.client.get(reverse("compra", args=[c.pk]))
+        self.assertContains(r, "Líquido a pagar")
+
+
 class CartolaSantanderTests(Base):
     def test_excel_con_cargo_y_abono_del_mas_reciente_al_mas_antiguo(self):
         import datetime as dt

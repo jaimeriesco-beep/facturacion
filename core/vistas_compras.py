@@ -12,9 +12,10 @@ from django.views.decorators.http import require_POST
 
 from . import banco
 from . import compras as rcv
+from . import honorarios as bhe
 from .paginas import paginar, volver_seguro
 from .forms import Fecha, FormBase
-from .models import (TIPOS_COMPRA, CategoriaGasto, Compra, Pago, PagoCompra, Proveedor,
+from .models import (BOLETA_HONORARIOS, tasa_retencion, TIPOS_COMPRA, CategoriaGasto, Compra, Pago, PagoCompra, Proveedor,
                      categorias_de, hoy)
 from .utils import MESES, formatear_clp, normalizar_rut
 from .views import con_sociedad
@@ -60,7 +61,9 @@ def compras(request):
     if g.get("tipo") == "nc":
         qs = qs.filter(tipo__in=(60, 61))
     elif g.get("tipo") == "facturas":
-        qs = qs.exclude(tipo__in=(60, 61))
+        qs = qs.exclude(tipo__in=(60, 61, BOLETA_HONORARIOS))
+    elif g.get("tipo") == "honorarios":
+        qs = qs.filter(tipo=BOLETA_HONORARIOS)
     filas = list(qs)
     estado = g.get("estado", "")
     if estado:
@@ -68,12 +71,12 @@ def compras(request):
     if g.get("formato") == "excel":
         return _excel(f"compras-{periodo or 'todas'}",
                       ["Período", "Fecha", "Tipo", "Folio", "RUT proveedor", "Proveedor", "Categoría",
-                       "Exento", "Neto", "IVA recuperable", "IVA no recuperable", "Otros impuestos",
-                       "Total", "Pagado", "Saldo", "Vence", "Estado SII"],
+                       "Exento / bruto honorarios", "Neto", "IVA recuperable", "IVA no recuperable", "Otros impuestos",
+                       "Retención honorarios", "Total", "Pagado", "Saldo", "Vence", "Estado SII"],
                       [[c.periodo, c.fecha_emision, c.get_tipo_display(), c.folio, c.proveedor.rut,
                         c.proveedor.razon_social, str(c.categoria or ""), c.signo * c.exento,
                         c.signo * c.neto, c.signo * c.iva, c.signo * c.iva_no_recuperable,
-                        c.signo * c.otros_impuestos, c.signo * c.total, c.pagado, c.saldo,
+                        c.signo * c.otros_impuestos, c.retencion, c.signo * c.total, c.pagado, c.saldo,
                         c.fecha_vencimiento, c.get_estado_rcv_display()] for c in filas])
     pagina, ctx_paginas = paginar(request, filas)
     return render(request, "core/compras/compras.html", {
@@ -84,6 +87,7 @@ def compras(request):
         "vencido": sum(c.saldo for c in filas if c.estado_pago == "vencida"),
         "sin_categoria": sum(1 for c in filas if not c.categoria_id),
         "por_categoria": _por_categoria(filas),
+        "retenciones": sum(c.retencion for c in filas if c.estado_rcv != "anulada"),
     })
 
 
@@ -408,3 +412,97 @@ def categorias(request):
         return redirect("compras_categorias")
     lista = soc.categorias_gasto.annotate(n=Count("compras"))
     return render(request, "core/compras/categorias.html", {"categorias": lista})
+
+
+# ------------------------------------------------------------- Boletas de honorarios
+
+class BoletaHonorariosForm(forms.Form):
+    rut = forms.CharField(label="RUT de quien emite", max_length=12)
+    nombre = forms.CharField(label="Nombre", max_length=100, required=False,
+                             help_text="Solo si es alguien nuevo.")
+    folio = forms.IntegerField(label="N° de boleta", min_value=1)
+    fecha = forms.DateField(label="Fecha", widget=Fecha())
+    bruto = forms.IntegerField(label="Monto bruto", min_value=1)
+    retencion = forms.IntegerField(label="Retención", min_value=0, required=False,
+                                   help_text="Si la dejas vacía se calcula con la tasa del año (15,25 % en 2026).")
+
+    def __init__(self, *args, sociedad, **kwargs):
+        self.sociedad = sociedad
+        super().__init__(*args, **kwargs)
+
+    def clean_rut(self):
+        try:
+            return normalizar_rut(self.cleaned_data["rut"])
+        except forms.ValidationError as e:
+            raise forms.ValidationError(e.messages)
+
+    def clean(self):
+        datos = super().clean()
+        if datos.get("rut") and not self.sociedad.proveedores.filter(rut=datos["rut"]).exists() \
+                and not datos.get("nombre"):
+            self.add_error("nombre", "Es alguien nuevo: indica su nombre.")
+        if datos.get("bruto") and datos.get("fecha"):
+            if datos.get("retencion") in (None, ""):
+                from .utils import redondear
+                datos["retencion"] = int(redondear(datos["bruto"] * tasa_retencion(datos["fecha"])))
+            if datos["retencion"] > datos["bruto"]:
+                self.add_error("retencion", "No puede ser mayor que el bruto.")
+        return datos
+
+
+@con_sociedad
+def honorarios(request):
+    """Boletas de honorarios recibidas: importar desde el SII, registrar a mano y ver retenciones."""
+    soc = request.sociedad
+    resultados, form = [], BoletaHonorariosForm(sociedad=soc, initial={"fecha": hoy()})
+    subir = ImportarRCVForm(None)
+    if request.method == "POST" and request.POST.get("accion") == "manual":
+        form = BoletaHonorariosForm(request.POST, sociedad=soc)
+        if form.is_valid():
+            d = form.cleaned_data
+            proveedor, _ = Proveedor.objects.get_or_create(sociedad=soc, rut=d["rut"],
+                                                          defaults={"razon_social": d["nombre"]})
+            try:
+                c = Compra.objects.create(
+                    sociedad=soc, proveedor=proveedor, tipo=BOLETA_HONORARIOS, folio=d["folio"],
+                    fecha_emision=d["fecha"], periodo=f"{d['fecha']:%Y-%m}", exento=d["bruto"],
+                    retencion=d["retencion"], total=d["bruto"] - d["retencion"], origen="manual", estado_rcv="manual",
+                    categoria=proveedor.categoria or bhe._categoria_honorarios(soc),
+                    fecha_vencimiento=d["fecha"] + timedelta(days=proveedor.dias_pago))
+            except IntegrityError:
+                form.add_error("folio", "Esa boleta de esa persona ya está registrada.")
+            else:
+                messages.success(request, f"{c} de {proveedor} registrada: líquido {formatear_clp(c.total)}, "
+                                          f"retención {formatear_clp(c.retencion)}.")
+                return redirect("compras_honorarios")
+    elif request.method == "POST":
+        subir = ImportarRCVForm(request.POST, request.FILES)
+        if subir.is_valid():
+            for archivo in subir.cleaned_data["archivos"]:
+                if archivo.size > 5 * 1024 * 1024:
+                    resultados.append({"archivo": archivo.name, "error": "Pesa más de 5 MB."})
+                    continue
+                try:
+                    r = bhe.importar(soc, archivo.read())
+                    r["archivo"] = archivo.name
+                    r["periodos"] = [_nombre_periodo(p) for p in r["periodos"]]
+                    resultados.append(r)
+                except rcv.ErrorRCV as e:
+                    resultados.append({"archivo": archivo.name, "error": str(e)})
+            nuevas = sum(r.get("nuevas", 0) for r in resultados)
+            if nuevas:
+                messages.success(request, f"Se importaron {nuevas} boleta{'s' if nuevas > 1 else ''} de honorarios.")
+    # Retenciones por mes (para el F29, línea de retenciones de honorarios).
+    por_mes = {}
+    for c in soc.compras.filter(tipo=BOLETA_HONORARIOS).exclude(estado_rcv="anulada"):
+        fila = por_mes.setdefault(c.periodo, {"periodo": c.periodo, "n": 0, "bruto": 0, "retencion": 0, "liquido": 0})
+        fila["n"] += 1
+        fila["bruto"] += c.exento
+        fila["retencion"] += c.retencion
+        fila["liquido"] += c.total
+    meses = sorted(por_mes.values(), key=lambda f: f["periodo"], reverse=True)[:12]
+    for f in meses:
+        f["nombre"] = _nombre_periodo(f["periodo"])
+    return render(request, "core/compras/honorarios.html", {
+        "subir": subir, "form": form, "resultados": resultados, "meses": meses,
+        "tasa": f"{tasa_retencion(hoy()) * 100:.2f}".replace(".", ",").rstrip("0").rstrip(",")})

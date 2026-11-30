@@ -930,7 +930,17 @@ TIPOS_COMPRA = {
     34: "Factura exenta electrónica", 45: "Factura de compra", 46: "Factura de compra electrónica",
     55: "Nota de débito", 56: "Nota de débito electrónica", 60: "Nota de crédito",
     61: "Nota de crédito electrónica", 914: "Declaración de ingreso (DIN)",
+    9001: "Boleta de honorarios electrónica",
 }
+BOLETA_HONORARIOS = 9001   # código interno (no es un DTE): boletas de honorarios recibidas
+# Retención de honorarios (Ley 21.133): sube cada 1 de enero hasta 17 %.
+TASAS_RETENCION = {2023: "13.0", 2024: "13.75", 2025: "14.5", 2026: "15.25", 2027: "16", 2028: "17"}
+
+
+def tasa_retencion(fecha):
+    from decimal import Decimal
+    anio = min(max(fecha.year, 2023), 2028)
+    return Decimal(TASAS_RETENCION[anio]) / 100
 
 
 class CompraQuerySet(models.QuerySet):
@@ -942,7 +952,8 @@ class CompraQuerySet(models.QuerySet):
 
 class Compra(models.Model):
     ESTADOS_RCV = [("registro", "Registrada"), ("pendiente", "Pendiente"),
-                   ("no_incluir", "No incluir"), ("reclamado", "Reclamada"), ("manual", "Ingreso manual")]
+                   ("no_incluir", "No incluir"), ("reclamado", "Reclamada"), ("manual", "Ingreso manual"),
+                   ("anulada", "Anulada")]
     sociedad = models.ForeignKey(Sociedad, on_delete=models.CASCADE, related_name="compras")
     proveedor = models.ForeignKey(Proveedor, on_delete=models.PROTECT, related_name="compras")
     tipo = models.PositiveSmallIntegerField(choices=sorted(TIPOS_COMPRA.items()))
@@ -957,6 +968,8 @@ class Compra(models.Model):
     iva = models.BigIntegerField("IVA recuperable", default=0)
     iva_no_recuperable = models.BigIntegerField(default=0)
     otros_impuestos = models.BigIntegerField(default=0)
+    retencion = models.BigIntegerField(
+        "Retención", default=0, help_text="Boletas de honorarios: impuesto retenido, que se paga en el F29.")
     total = models.BigIntegerField(default=0)
     categoria = models.ForeignKey(CategoriaGasto, null=True, blank=True, on_delete=models.SET_NULL,
                                   related_name="compras")
@@ -983,6 +996,8 @@ class Compra(models.Model):
             return "Nota de débito"
         if self.tipo == 914:
             return "DIN"
+        if self.tipo == BOLETA_HONORARIOS:
+            return "Boleta de honorarios"
         return "Factura exenta" if self.tipo in (32, 34) else "Factura"
 
     @property
@@ -990,12 +1005,24 @@ class Compra(models.Model):
         return self.tipo in (60, 61)
 
     @property
+    def es_honorarios(self):
+        return self.tipo == BOLETA_HONORARIOS
+
+    @property
+    def bruto(self):
+        """Honorario bruto (gasto); el total de la boleta es el líquido que se paga al prestador."""
+        return self.exento
+
+    @property
     def signo(self):
         return -1 if self.es_nota_credito else 1
 
     @property
     def gasto(self):
-        """Lo que pesa como gasto: neto + exento + IVA no recuperable (NC en negativo)."""
+        """Lo que pesa como gasto: neto + exento + IVA no recuperable (NC en negativo).
+        En una boleta de honorarios es el bruto (el líquido más la retención)."""
+        if self.estado_rcv == "anulada":
+            return 0
         return self.signo * (self.neto + self.exento + self.iva_no_recuperable)
 
     @property
@@ -1007,7 +1034,7 @@ class Compra(models.Model):
 
     @property
     def saldo(self):
-        if self.es_nota_credito:
+        if self.es_nota_credito or self.estado_rcv == "anulada":
             return 0
         return max(self.total - self.pagado, 0)
 
@@ -1015,6 +1042,8 @@ class Compra(models.Model):
     def estado_pago(self):
         if self.es_nota_credito:
             return "nc"
+        if self.estado_rcv == "anulada":
+            return "anulada"
         if self.saldo <= 0:
             return "pagada"
         if self.fecha_vencimiento and self.fecha_vencimiento < hoy():

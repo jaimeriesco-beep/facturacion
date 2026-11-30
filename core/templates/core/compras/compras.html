@@ -22,6 +22,7 @@
   <div class="tarjeta"><div class="rotulo">IVA crédito fiscal</div><div class="valor">{{ iva|clp }}</div><div class="nota">IVA recuperable de estas compras</div></div>
   <div class="tarjeta"><div class="rotulo">Por pagar</div><div class="valor">{{ por_pagar|clp }}</div></div>
   <div class="tarjeta{% if vencido %} alerta{% endif %}"><div class="rotulo">Vencido</div><div class="valor">{{ vencido|clp }}</div></div>
+  {% if retenciones %}<div class="tarjeta"><div class="rotulo">Retención honorarios</div><div class="valor">{{ retenciones|clp }}</div><div class="nota">Se paga en el F29 · <a href="{% url 'compras_honorarios' %}">ver detalle</a></div></div>{% endif %}
 </div>
 <form class="filtros" method="get" id="filtros-compras">
   <select name="periodo" onchange="this.form.submit()" aria-label="Período">
@@ -32,6 +33,12 @@
   <select name="categoria" onchange="this.form.submit()" aria-label="Categoría">
     <option value="">Todas las categorías</option><option value="sin" {% if g.categoria == 'sin' %}selected{% endif %}>Sin categoría</option>
     {% for c in categorias %}<option value="{{ c.pk }}" {% if g.categoria == c.pk|stringformat:"s" %}selected{% endif %}>{{ c }}</option>{% endfor %}
+  </select>
+  <select name="tipo" onchange="this.form.submit()" aria-label="Tipo de documento">
+    <option value="">Todos los documentos</option>
+    <option value="facturas" {% if g.tipo == 'facturas' %}selected{% endif %}>Facturas</option>
+    <option value="nc" {% if g.tipo == 'nc' %}selected{% endif %}>Notas de crédito</option>
+    <option value="honorarios" {% if g.tipo == 'honorarios' %}selected{% endif %}>Boletas de honorarios</option>
   </select>
   <select name="estado" onchange="this.form.submit()" aria-label="Pago">
     <option value="">Pagadas y por pagar</option>
@@ -58,7 +65,7 @@
         <td data-rotulo="Categoría">{% if c.categoria %}{{ c.categoria }}{% else %}<span class="suave">Sin categoría</span>{% endif %}</td>
         <td class="num" data-rotulo="Neto">{% if c.es_nota_credito %}-{% endif %}{{ c.neto|add:c.exento|clp }}</td>
         <td class="num" data-rotulo="Total">{% if c.es_nota_credito %}-{% endif %}{{ c.total|clp }}</td>
-        <td data-rotulo="Pago">{% if c.estado_pago == 'nc' %}<span class="suave">Nota de crédito</span>{% elif c.estado_pago == 'pagada' %}<span class="plazo p-al-dia">Pagada</span>{% elif c.estado_pago == 'vencida' %}<span class="plazo p-vencida">Vencida · {{ c.saldo|clp }}</span>{% else %}<span class="plazo p-sin">Por pagar · {{ c.saldo|clp }}</span>{% endif %}</td>
+        <td data-rotulo="Pago">{% if c.estado_pago == 'nc' %}<span class="suave">Nota de crédito</span>{% elif c.estado_pago == 'anulada' %}<span class="suave">Anulada</span>{% elif c.estado_pago == 'pagada' %}<span class="plazo p-al-dia">Pagada</span>{% elif c.estado_pago == 'vencida' %}<span class="plazo p-vencida">Vencida · {{ c.saldo|clp }}</span>{% else %}<span class="plazo p-sin">Por pagar · {{ c.saldo|clp }}</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

@@ -16,6 +16,13 @@
         <div><dt>Período tributario</dt><dd>{{ c.periodo }}</dd></div>
         <div><dt>Estado en el SII</dt><dd>{{ c.get_estado_rcv_display }}{% if c.fecha_recepcion %}<br><span class="suave">Recibida el {{ c.fecha_recepcion|date:"d/m/Y" }}</span>{% endif %}</dd></div>
       </dl>
+      {% if c.es_honorarios %}
+      <table class="totales" style="margin-top:12px">
+        <tr><td>Honorario bruto</td><td class="num">{{ c.bruto|clp }}</td></tr>
+        <tr><td>Retención (se paga en el F29)</td><td class="num">-{{ c.retencion|clp }}</td></tr>
+        <tr class="total"><td>Líquido a pagar</td><td class="num">{{ c.total|clp }}</td></tr>
+      </table>
+      {% else %}
       <table class="totales" style="margin-top:12px">
         {% if c.exento %}<tr><td>Exento</td><td class="num">{{ c.exento|clp }}</td></tr>{% endif %}
         <tr><td>Neto</td><td class="num">{{ c.neto|clp }}</td></tr>
@@ -24,6 +31,7 @@
         {% if c.otros_impuestos %}<tr><td>Otros impuestos</td><td class="num">{{ c.otros_impuestos|clp }}</td></tr>{% endif %}
         <tr class="total"><td>Total</td><td class="num">{% if c.es_nota_credito %}-{% endif %}{{ c.total|clp }}</td></tr>
       </table>
+      {% endif %}
     </div>
     {% if not c.es_nota_credito %}
     <div class="panel">

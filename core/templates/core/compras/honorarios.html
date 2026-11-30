@@ -1,0 +1,55 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}Boletas de honorarios{% endblock %}
+{% block contenido %}
+<p class="miga"><a href="{% url 'compras' %}">← Compras y gastos</a></p>
+<div class="titulo"><h1>Boletas de honorarios recibidas</h1>
+  <div class="acciones"><a class="boton" href="{% url 'compras' %}?tipo=honorarios">Ver todas las boletas</a></div></div>
+<p class="suave" style="margin-top:-6px">Quedan en Compras como gasto por el monto bruto, con su retención aparte. Se pagan y se concilian con el banco por el líquido, igual que una factura. La retención de {{ tasa }} % se paga en el F29 del mes siguiente.</p>
+{% for r in resultados %}
+<div class="panel resultado-import{% if r.error %} con-error{% endif %}">
+  <strong>{{ r.archivo }}</strong>
+  {% if r.error %}<p class="error-texto">{{ r.error }}</p>
+  {% else %}
+  <p>{{ r.nuevas }} nueva{{ r.nuevas|pluralize }} · {{ r.actualizadas }} actualizada{{ r.actualizadas|pluralize }} · {{ r.sin_cambios }} ya estaba{{ r.sin_cambios|pluralize:"n" }}{% if r.anuladas %} · {{ r.anuladas }} anulada{{ r.anuladas|pluralize }}{% endif %}{% if r.proveedores_nuevos %} · {{ r.proveedores_nuevos }} prestador{{ r.proveedores_nuevos|pluralize:"es" }} nuevo{{ r.proveedores_nuevos|pluralize }}{% endif %}{% if r.periodos %} · {{ r.periodos|join:", " }}{% endif %}</p>
+  <p class="ayuda">Bruto {{ r.bruto|clp }} · retenido {{ r.retenido|clp }}. Si subes un mes que ya estaba, no se duplica: cada boleta se reconoce por quien la emite y su número. Las anuladas en el SII quedan marcadas y dejan de contar.</p>
+  {% if r.errores %}<details><summary>{{ r.errores|length }} fila{{ r.errores|length|pluralize }} con problemas</summary><ul>{% for e in r.errores %}<li>{{ e }}</li>{% endfor %}</ul></details>{% endif %}
+  {% endif %}
+</div>
+{% endfor %}
+<div class="dos">
+  <form method="post" enctype="multipart/form-data" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="importar">
+    <h2>Traer desde el SII</h2>
+    <div class="campo">{{ subir.archivos }}{{ subir.archivos.errors }}</div>
+    <div class="acciones" style="margin-top:14px"><button class="primario" type="submit">Importar</button></div>
+    <h3 style="margin-top:18px">Cómo descargarlo</h3>
+    <ol class="pasos-sii">
+      <li>En <strong>sii.cl</strong> entra a <em>Servicios online</em> → <em>Boletas de honorarios electrónicas</em> → <em>Receptor de boletas de honorarios</em> → <em>Consultar boletas recibidas</em>, con el RUT de {{ sociedad_actual }}.</li>
+      <li>Elige <strong>Informe mensual</strong> (o anual) y el período.</li>
+      <li>Presiona <strong>«Ver informe como planilla electrónica»</strong> y guarda el archivo. También sirve el informe impreso como <strong>PDF</strong>.</li>
+      <li>Súbelo aquí. Puedes subir varios meses juntos.</li>
+    </ol>
+  </form>
+  <form method="post" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="manual">
+    <h2>Registrar una boleta a mano</h2>
+    {{ form.non_field_errors }}
+    <div class="campos">
+      {% for campo in form %}<div class="campo">{{ campo.label_tag }}{{ campo }}{% if campo.help_text %}<div class="ayuda">{{ campo.help_text }}</div>{% endif %}{{ campo.errors }}</div>{% endfor %}
+    </div>
+    <div class="acciones" style="margin-top:14px"><button class="primario" type="submit">Registrar boleta</button></div>
+  </form>
+</div>
+<div class="panel tabla-panel">
+  <h2>Retenciones por mes</h2>
+  {% if meses %}
+  <table>
+    <thead><tr><th>Período</th><th class="num">Boletas</th><th class="num">Bruto</th><th class="num">Retención (F29)</th><th class="num">Líquido pagado a prestadores</th><th></th></tr></thead>
+    <tbody>{% for f in meses %}
+      <tr><td>{{ f.nombre }}</td><td class="num">{{ f.n }}</td><td class="num">{{ f.bruto|clp }}</td><td class="num"><strong>{{ f.retencion|clp }}</strong></td><td class="num">{{ f.liquido|clp }}</td>
+        <td class="num"><a href="{% url 'compras' %}?tipo=honorarios&amp;periodo={{ f.periodo }}">Ver boletas</a></td></tr>
+    {% endfor %}</tbody>
+  </table>
+  <p class="ayuda">La retención de las boletas de un mes se declara y paga en el F29 que vence el mes siguiente.</p>
+  {% else %}<p class="vacio">Aún no hay boletas de honorarios.</p>{% endif %}
+</div>
+{% endblock %}

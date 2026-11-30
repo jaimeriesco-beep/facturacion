@@ -55,6 +55,7 @@ urlpatterns = [
     path("compras/", vc.compras, name="compras"),
     path("compras/accion/", vc.compras_accion, name="compras_accion"),
     path("compras/importar/", vc.importar, name="compras_importar"),
+    path("compras/honorarios/", vc.honorarios, name="compras_honorarios"),
     path("compras/nueva/", vc.compra_nueva, name="compra_nueva"),
     path("compras/<int:pk>/", vc.compra, name="compra"),
     path("compras/<int:pk>/eliminar/", vc.compra_eliminar, name="compra_eliminar"),

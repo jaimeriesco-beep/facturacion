@@ -27,8 +27,11 @@ COLUMNAS = {
     "rut": ["rut", "rut emisor"],
     "nombre": ["nombre o razon social", "nombre", "razon social", "nombre emisor"],
     "bruto": ["brutos", "bruto", "monto bruto", "honorario bruto"],
-    "retenido": ["retenido", "retencion", "monto retenido"],
-    "pagado": ["pagado", "liquido", "monto liquido", "a pagar"],
+    # «Retención de terceros» es la que retiene quien recibe la boleta (la empresa, que la paga en su
+    # F29). La «retención contribuyente» la declara y paga quien emitió la boleta, como PPM: para la
+    # empresa no es retención y le paga el bruto completo.
+    "retenido": ["retenido", "retencion de terceros", "retencion receptor", "retencion", "monto retenido"],
+    "pagado": ["pagado", "total liquido", "liquido", "monto liquido", "a pagar"],
 }
 OBLIGATORIAS = ["folio", "fecha", "rut", "bruto"]
 
@@ -96,6 +99,9 @@ def _leer_pdf(contenido):
             texto = "\n".join((p.extract_text() or "") for p in pdf.pages)
     except Exception:
         raise ErrorRCV("No pude abrir el PDF.")
+    texto = texto.replace("−", "-").replace("–", "-")
+    if re.search(r"BOLETA DE HONORARIOS", texto) and re.search(r"N\s*°\s*\d+", texto) and not _RE_PDF.search(texto):
+        return [_boleta_individual(texto)]
     filas = []
     for n, linea in enumerate(texto.splitlines(), start=1):
         if m := _RE_PDF.search(linea):
@@ -107,11 +113,75 @@ def _leer_pdf(contenido):
     return filas
 
 
+MESES_SII = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre",
+             "octubre", "noviembre", "diciembre"]
+
+
+class InformeAnual(Exception):
+    """El archivo es el informe ANUAL (totales por mes, sin el detalle de cada boleta)."""
+
+    def __init__(self, anio, meses, rut=None):
+        super().__init__("informe anual")
+        self.anio, self.meses, self.rut = anio, meses, rut
+
+
+def _informe_anual(filas):
+    """Si son los totales por mes del informe anual, los devuelve; si no, None."""
+    texto = " ".join(_clave(str(c)) for f in filas[:4] for c in f)
+    if "periodos" not in texto or "honorario bruto" not in texto:
+        return None
+    anio = rut = None
+    if m := re.search(r"ano (20\d\d)", texto):
+        anio = int(m.group(1))
+    if m := re.search(r"rut (\d{7,8}) ?([\dk])", texto):
+        rut = f"{m.group(1)}-{m.group(2).upper()}"
+    # La fila de encabezado tiene «Emisiones» agrupando Vigentes/Anuladas: los datos traen una celda más.
+    meses = []
+    for f in filas:
+        nombre = _clave(str(f[0])) if f else ""
+        if nombre in MESES_SII and len(f) >= 7:
+            valores = [_monto(str(x)) if str(x).strip() else 0 for x in f[1:7]]
+            vigentes, anuladas, bruto, terceros, del_emisor, _ = valores
+            meses.append({"mes": MESES_SII.index(nombre) + 1, "vigentes": vigentes, "anuladas": anuladas,
+                          "bruto": bruto, "retencion": terceros, "retencion_emisor": del_emisor,
+                          "liquido": bruto - terceros})
+    return (anio, meses, rut) if meses else None
+
+
+MESES_LARGOS = {m: i for i, m in enumerate(["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+                                             "septiembre", "octubre", "noviembre", "diciembre"], start=1)}
+
+
+def _boleta_individual(texto):
+    """Una boleta de honorarios en PDF, tal como se descarga del SII (con el nombre del emisor)."""
+    lineas = [l.strip() for l in texto.splitlines() if l.strip()]
+    i = next(i for i, l in enumerate(lineas) if "BOLETA DE HONORARIOS" in l)
+    nombre = re.sub(r"\s*ELECTR[OÓ]NICA\s*$", "", lineas[i + 1] if i + 1 < len(lineas) else "", flags=re.I).strip()
+    folio = re.search(r"N\s*°\s*(\d+)", texto).group(1)
+    rut = re.search(r"RUT:\s*([\d.]+\s*-\s*[\dkK])", texto)
+    receptor = re.search(r"Se[ñn]or\(es\):.*?Rut:\s*([\d.]+\s*-\s*[\dkK])", texto, re.S)
+    fecha = re.search(r"Fecha:\s*(\d{1,2}) de (\w+) de (\d{4})", texto)
+    bruto = re.search(r"Total Honorarios\s*:?\s*\$?\s*:?\s*([\d.]+)", texto)
+    retenido = re.search(r"Impto\.?\s*Retenido\s*:?\s*\$?\s*:?\s*([\d.]+)", texto, re.I)
+    if not (rut and fecha and bruto):
+        raise ErrorRCV("No pude leer el RUT, la fecha o el monto de la boleta.")
+    mes = MESES_LARGOS.get(fecha.group(2).lower())
+    if not mes:
+        raise ErrorRCV(f"Fecha no válida en la boleta: {fecha.group(0)}.")
+    return {"folio": folio, "estado": "VIG", "fecha": f"{int(fecha.group(1)):02d}/{mes:02d}/{fecha.group(3)}",
+            "rut": rut.group(1).replace(" ", ""), "nombre": nombre, "bruto": bruto.group(1),
+            # Si el emisor declara él mismo el PPM, la empresa no retiene y paga el bruto completo.
+            "retenido": retenido.group(1) if retenido else "0", "pagado": "",
+            "receptor": receptor.group(1).replace(" ", "") if receptor else "", "_linea": 1}
+
+
 def leer(contenido):
     """Boletas del archivo como diccionarios con las claves de COLUMNAS."""
     filas = _filas(contenido)
     if filas is None:
         return _leer_pdf(contenido)
+    if anual := _informe_anual(filas):
+        raise InformeAnual(*anual)
     for i, fila in enumerate(filas):
         encabezado = [_clave(str(c)) for c in fila]
         if "rut" in encabezado and any(n in encabezado for n in COLUMNAS["bruto"]):
@@ -144,7 +214,17 @@ def importar(sociedad, contenido):
     categorias_de(sociedad)
     r = {"nuevas": 0, "actualizadas": 0, "sin_cambios": 0, "anuladas": 0, "proveedores_nuevos": 0,
          "bruto": 0, "retenido": 0, "errores": [], "periodos": set()}
-    for f in leer(contenido):
+    filas = leer(contenido)
+    for f in filas:
+        if f.get("receptor") and sociedad.rut:
+            try:
+                receptor = normalizar_rut(f["receptor"])
+            except ValidationError:
+                receptor = ""
+            if receptor and receptor != sociedad.rut:
+                raise ErrorRCV(f"La boleta está emitida a otro RUT ({receptor}), no a {sociedad}. "
+                               "Cambia de sociedad arriba antes de subirla.")
+    for f in filas:
         try:
             folio = int(re.sub(r"\D", "", f["folio"]))
             fecha = f["fecha"]
@@ -155,7 +235,7 @@ def importar(sociedad, contenido):
                 raise ValueError(f"RUT «{f['rut']}» no válido")
             bruto = _monto(str(f["bruto"]))
             retenido = _monto(str(f.get("retenido") or 0))
-            pagado = _monto(str(f.get("pagado") or 0)) or bruto - retenido
+            pagado = bruto - retenido          # lo que se le paga a quien emitió la boleta
             if not folio or not fecha or not bruto:
                 raise ValueError("falta el número, la fecha o el monto")
         except (ValueError, TypeError) as e:
@@ -197,3 +277,23 @@ def importar(sociedad, contenido):
 def _categoria_honorarios(sociedad):
     return (sociedad.categorias_gasto.filter(nombre__icontains="honorario").first()
             or sociedad.categorias_gasto.filter(nombre="Servicios profesionales").first())
+
+
+def comparar_anual(sociedad, anio, meses):
+    """Compara los totales por mes del informe anual del SII con lo registrado en la app."""
+    if anio is None:
+        anio = max((c.fecha_emision.year for c in sociedad.compras.filter(tipo=BOLETA_HONORARIOS)), default=None)
+    filas = []
+    for m in meses:
+        app = Compra.objects.filter(sociedad=sociedad, tipo=BOLETA_HONORARIOS, fecha_emision__year=anio,
+                                    fecha_emision__month=m["mes"]).exclude(estado_rcv="anulada")
+        n = app.count()
+        bruto = sum(c.exento for c in app)
+        retencion = sum(c.retencion for c in app)
+        if not (m["vigentes"] or n):
+            continue
+        filas.append({**m, "nombre": f"{MESES_SII[m['mes'] - 1].capitalize()} {anio or ''}".strip(),
+                      "app_n": n, "app_bruto": bruto, "app_retencion": retencion,
+                      "cuadra": n == m["vigentes"] and bruto == m["bruto"] and retencion == m["retencion"],
+                      "faltan": n < m["vigentes"]})
+    return filas

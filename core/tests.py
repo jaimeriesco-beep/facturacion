@@ -2113,6 +2113,57 @@ class HonorariosTests(Base):
         r = self.client.get(reverse("compras_honorarios"))
         self.assertEqual(r.context["meses"][0]["retencion"], 30500)
 
+    def test_informe_anual_no_crea_boletas_y_sirve_de_control(self):
+        from .models import Compra
+        meses = "".join(f'<tr><td bgcolor="#CCCCCC">{m}</td><td>{n}</td><td></td><td>{b}</td><td>{r}</td><td>0</td><td>{l}</td></tr>'
+                        for m, n, b, r, l in [("ENERO", "", "", "", ""), ("NOVIEMBRE", 1, 200000, 30500, 169500),
+                                              ("DICIEMBRE", 1, 40000, 6100, 33900)])
+        anual = ('<TABLE BORDER=1><tr><td colspan="4">Contribuyente: EMPRESA<br> Informe correpondiente al año 2026</td></tr>'
+                 '<tr><td rowspan="2">PERIODOS</td><td colspan="2">EMISIONES</td><td rowspan="2">(*)HONORARIO BRUTO</td>'
+                 '<td rowspan="2">(*)RETENCION DE TERCEROS</td><td rowspan="2">(*)RETENCION CONTRIBUYENTE</td>'
+                 '<td rowspan="2">(*)TOTAL LIQUIDO</td></tr><tr><td>(*)Vigentes</td><td>Anuladas</td></tr>'
+                 + meses + "</table>")
+        self.subir(INFORME_BHE_HTML.replace("<td>7</td><td>VIG</td>", "<td>7</td><td>ANU</td>").encode())
+        r = self.subir(anual.encode("latin-1"), "file_informeAnualREC.xls")
+        self.assertContains(r, "informe anual")
+        control = {f["mes"]: f["cuadra"] for f in r.context["resultados"][0]["control"]}
+        self.assertEqual(control, {11: True, 12: False})
+        self.assertEqual(Compra.objects.count(), 1)
+
+    def test_boleta_individual_en_pdf(self):
+        import io
+        from reportlab.lib.pagesizes import letter
+        from reportlab.pdfgen import canvas
+        from .models import Compra
+
+        def boleta(receptor, retencion=None):
+            salida = io.BytesIO()
+            c = canvas.Canvas(salida, pagesize=letter)
+            y = 740
+            lineas = ["BOLETA DE HONORARIOS", "MARIA INVENTADA PEREZ ELECTRONICA", "N ° 4321", "RUT: 12.345.678\u22125",
+                      "GIRO(S): DETALLE", "Fecha: 23 de Noviembre de 2026",
+                      f"Señor(es): {self.soc.razon_social} Rut: {receptor}", "Por atención profesional:",
+                      "ASESORIA 100.000", "Total Honorarios: $: 100.000"]
+            if retencion:
+                lineas += [f"15,25 % Impto. Retenido: {retencion}", "Total: 84.750"]
+            else:
+                lineas += ["El contribuyente emisor de esta boleta debe declarar y enterar el PPM de Segunda Categoría."]
+            for l in lineas:
+                c.drawString(40, y, l); y -= 14
+            c.save()
+            return salida.getvalue()
+        from .utils import formatear_rut
+        r = self.subir(boleta(formatear_rut(self.soc.rut), "15.250"), "TMBCOT_ConsultaBoletaPdf.cgi.pdf")
+        self.assertContains(r, "1 nueva")
+        b = Compra.objects.get(folio=4321)
+        self.assertEqual((b.proveedor.razon_social, b.exento, b.retencion, b.total, str(b.fecha_emision)),
+                         ("MARIA INVENTADA PEREZ", 100000, 15250, 84750, "2026-11-23"))
+        b.delete()
+        self.subir(boleta(formatear_rut(self.soc.rut)))         # el emisor paga su PPM: la empresa paga el bruto
+        b = Compra.objects.get(folio=4321)
+        self.assertEqual((b.retencion, b.total), (0, 100000))
+        self.assertContains(self.subir(boleta("76.086.428-5")), "otro RUT")
+
     def test_lee_csv_y_pdf(self):
         from .honorarios import leer
         csv = ("N°;Estado;Fecha;Rut;Nombre o Razón Social;Soc. Prof.;Brutos;Retenido;Pagado\n"

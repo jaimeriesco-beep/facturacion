@@ -10,6 +10,19 @@
 <div class="panel resultado-import{% if r.error %} con-error{% endif %}">
   <strong>{{ r.archivo }}</strong>
   {% if r.error %}<p class="error-texto">{{ r.error }}</p>
+  {% elif r.control is not None %}
+  <p>Es el <strong>informe anual{% if r.anual %} {{ r.anual }}{% endif %}</strong>: trae solo los totales de cada mes, no el detalle de cada boleta, así que no crea boletas. Lo usé para <strong>revisar si en la app están todas</strong>:</p>
+  {% if r.control %}
+  <table>
+    <thead><tr><th>Mes</th><th class="num">Boletas SII</th><th class="num">En la app</th><th class="num">Bruto SII</th><th class="num">Bruto app</th><th class="num">Retención SII</th><th class="num">Retención app</th><th></th></tr></thead>
+    <tbody>{% for f in r.control %}
+      <tr><td>{{ f.nombre }}</td><td class="num">{{ f.vigentes }}</td><td class="num">{{ f.app_n }}</td><td class="num">{{ f.bruto|clp }}</td><td class="num">{{ f.app_bruto|clp }}</td><td class="num">{{ f.retencion|clp }}</td><td class="num">{{ f.app_retencion|clp }}</td>
+        <td>{% if f.cuadra %}<span class="etiqueta e-aceptado">Cuadra</span>{% elif f.faltan %}<span class="etiqueta e-rechazado">Falta cargar</span>{% else %}<span class="etiqueta e-rechazado">Revisar</span>{% endif %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% endif %}
+  <p class="ayuda">«Retención» es solo la que retiene la empresa (en el SII, «retención de terceros»), que se paga en su F29. Cuando la boleta dice que el emisor declara su PPM, la empresa no retiene y le paga el bruto completo.</p>
+  <p class="ayuda">Para traer lo que falta: sube el PDF de cada boleta, o en el informe anual del SII pincha el <strong>mes</strong> y en el informe mensual usa «Ver informe como planilla electrónica».</p>
   {% else %}
   <p>{{ r.nuevas }} nueva{{ r.nuevas|pluralize }} · {{ r.actualizadas }} actualizada{{ r.actualizadas|pluralize }} · {{ r.sin_cambios }} ya estaba{{ r.sin_cambios|pluralize:"n" }}{% if r.anuladas %} · {{ r.anuladas }} anulada{{ r.anuladas|pluralize }}{% endif %}{% if r.proveedores_nuevos %} · {{ r.proveedores_nuevos }} prestador{{ r.proveedores_nuevos|pluralize:"es" }} nuevo{{ r.proveedores_nuevos|pluralize }}{% endif %}{% if r.periodos %} · {{ r.periodos|join:", " }}{% endif %}</p>
   <p class="ayuda">Bruto {{ r.bruto|clp }} · retenido {{ r.retenido|clp }}. Si subes un mes que ya estaba, no se duplica: cada boleta se reconoce por quien la emite y su número. Las anuladas en el SII quedan marcadas y dejan de contar.</p>
@@ -28,6 +41,8 @@
       <li>Elige <strong>Informe mensual</strong> (o anual) y el período.</li>
       <li>Presiona <strong>«Ver informe como planilla electrónica»</strong> y guarda el archivo. También sirve el informe impreso como <strong>PDF</strong>.</li>
       <li>Súbelo aquí. Puedes subir varios meses juntos.</li>
+      <li>También puedes subir el <strong>PDF de cada boleta</strong> (el que se descarga al abrir la boleta en el SII), uno o varios a la vez.</li>
+      <li>El <strong>informe anual</strong> no crea boletas, pero sirve para revisar qué meses faltan por subir.</li>
     </ol>
   </form>
   <form method="post" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="manual">

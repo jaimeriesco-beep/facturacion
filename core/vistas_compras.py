@@ -424,7 +424,8 @@ class BoletaHonorariosForm(forms.Form):
     fecha = forms.DateField(label="Fecha", widget=Fecha())
     bruto = forms.IntegerField(label="Monto bruto", min_value=1)
     retencion = forms.IntegerField(label="Retención", min_value=0, required=False,
-                                   help_text="Si la dejas vacía se calcula con la tasa del año (15,25 % en 2026).")
+                                   help_text="Vacía: se calcula con la tasa del año (15,25 % en 2026). "
+                                             "Pon 0 si la boleta dice que el emisor declara su PPM.")
 
     def __init__(self, *args, sociedad, **kwargs):
         self.sociedad = sociedad
@@ -484,11 +485,21 @@ def honorarios(request):
                     continue
                 try:
                     r = bhe.importar(soc, archivo.read())
-                    r["archivo"] = archivo.name
-                    r["periodos"] = [_nombre_periodo(p) for p in r["periodos"]]
-                    resultados.append(r)
+                except bhe.InformeAnual as anual:
+                    if anual.rut and soc.rut and anual.rut != soc.rut:
+                        resultados.append({"archivo": archivo.name, "error":
+                                           f"El informe es de otro RUT ({anual.rut}), no de {soc}. "
+                                           "Cambia de sociedad arriba antes de subirlo."})
+                        continue
+                    resultados.append({"archivo": archivo.name, "anual": anual.anio,
+                                       "control": bhe.comparar_anual(soc, anual.anio, anual.meses)})
+                    continue
                 except rcv.ErrorRCV as e:
                     resultados.append({"archivo": archivo.name, "error": str(e)})
+                    continue
+                r["archivo"] = archivo.name
+                r["periodos"] = [_nombre_periodo(p) for p in r["periodos"]]
+                resultados.append(r)
             nuevas = sum(r.get("nuevas", 0) for r in resultados)
             if nuevas:
                 messages.success(request, f"Se importaron {nuevas} boleta{'s' if nuevas > 1 else ''} de honorarios.")

@@ -2518,3 +2518,72 @@ class CartolaPDFTests(Base):
         c.drawString(50, 700, "Factura de venta")
         c.save()
         self.assertContains(self.subir(salida.getvalue()), "no tiene el formato de cartola")
+
+
+class ImpuestosTests(Base):
+    def test_registra_f29_y_contribuciones_con_vencimiento_gasto_y_sin_duplicar(self):
+        from . import impuestos as imp
+        from .models import CONTRIBUCIONES, F29, Compra
+        f29, nuevo = imp.registrar(self.soc, F29, 350000, 2026, mes=10)
+        self.assertTrue(nuevo)
+        self.assertEqual((str(f29), f29.fecha_vencimiento, f29.gasto, f29.saldo, f29.periodo, f29.proveedor.rut),
+                         ("F29 octubre 2026", date(2026, 11, 20), 0, 350000, "2026-10", "60805000-0"))
+        self.assertFalse(imp.registrar(self.soc, F29, 350000, 2026, mes=10)[1])
+        dic = imp.registrar(self.soc, F29, 10, 2026, mes=12)[0]
+        self.assertEqual(dic.fecha_vencimiento, date(2027, 1, 20))
+        r = self.client.post(reverse("compras_impuestos"), {"accion": "cuotas", "tipo": CONTRIBUCIONES,
+                                                             "rol": "123-45", "anio": 2026, "cuota1": "80.000",
+                                                             "cuota2": "80000", "cuota3": "", "cuota4": "80000"})
+        self.assertRedirects(r, reverse("compras_impuestos"))
+        cuotas = Compra.objects.filter(tipo=CONTRIBUCIONES).order_by("fecha_vencimiento")
+        self.assertEqual([c.fecha_vencimiento for c in cuotas], [date(2026, 4, 30), date(2026, 6, 30), date(2026, 11, 30)])
+        self.assertEqual([c.gasto for c in cuotas], [80000] * 3)
+        self.assertEqual(len({c.folio for c in cuotas}), 3)
+        self.client.post(reverse("compras_impuestos"), {"accion": "cuotas", "tipo": CONTRIBUCIONES, "rol": "123-45",
+                                                        "anio": 2026, "cuota1": "80000"})
+        self.assertEqual(Compra.objects.filter(tipo=CONTRIBUCIONES).count(), 3)
+        r = self.client.get(reverse("compras_impuestos"))
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, "Contribuciones rol 123-45 · cuota 4/2026")
+        self.assertEqual(r.context["por_pagar"], 350010 + 240000)
+        r = self.client.get(reverse("compras"), {"tipo": "impuestos"})
+        self.assertEqual(r.status_code, 200)
+        r = self.client.get(reverse("compras"), {"tipo": "facturas"})
+        self.assertNotIn(F29, {c.tipo for c in r.context["compras"]} if "compras" in r.context else set())
+        self.assertEqual(self.client.get(reverse("compra", args=[f29.pk])).status_code, 200)
+
+    def test_formulario_y_patente_municipal(self):
+        from .models import F29, PATENTE, Compra
+        r = self.client.post(reverse("compras_impuestos"), {"tipo": F29, "periodo": "", "monto": 1000})
+        self.assertContains(r, "Indica el mes del F29")
+        self.client.post(reverse("compras_impuestos"), {"tipo": F29, "periodo": "2026-09", "monto": "1000"})
+        self.assertEqual(Compra.objects.get(tipo=F29).fecha_vencimiento, date(2026, 10, 20))
+        self.client.post(reverse("compras_impuestos"), {
+            "tipo": PATENTE, "anio": 2026, "texto": "2do semestre", "monto": 120000, "vencimiento": "2026-07-31",
+            "rut_organismo": "69.070.100-6", "nombre_organismo": "Municipalidad de Renca"})
+        p = Compra.objects.get(tipo=PATENTE)
+        self.assertEqual((str(p), p.proveedor.razon_social, p.gasto, p.fecha_vencimiento),
+                         ("Patente 2do semestre", "Municipalidad de Renca", 120000, date(2026, 7, 31)))
+
+    def test_rayo_propone_el_pago_a_tesoreria(self):
+        from . import impuestos as imp
+        from .banco import sugerencias_automaticas
+        from .models import F29, CuentaBancaria, MovimientoBancario
+        f29 = imp.registrar(self.soc, F29, 412345, 2026, mes=10)[0]
+        cuenta = CuentaBancaria.objects.create(sociedad=self.soc, banco="Banco de Chile", numero="1")
+        m = MovimientoBancario.objects.create(cuenta=cuenta, fecha=date(2026, 11, 19), monto=-412345,
+                                              descripcion="PAGO EN LINEA TESORERIA GRAL REPUBLICA", huella="x")
+        self.assertEqual([(s["mov"].pk, s["doc"].pk) for s in sugerencias_automaticas(self.soc)], [(m.pk, f29.pk)])
+
+    def test_estimacion_f29(self):
+        from . import impuestos as imp
+        from .models import BOLETA_HONORARIOS, Compra, Proveedor
+        self.factura(folio=1, emision=date(2026, 10, 5))   # IVA débito 19.000
+        prov = Proveedor.objects.create(sociedad=self.soc, rut="76192083-9", razon_social="Proveedor")
+        Compra.objects.create(sociedad=self.soc, proveedor=prov, tipo=33, folio=1, periodo="2026-10",
+                              fecha_emision=date(2026, 10, 1), neto=50000, iva=9500, total=59500)
+        Compra.objects.create(sociedad=self.soc, proveedor=prov, tipo=BOLETA_HONORARIOS, folio=2, periodo="2026-10",
+                              fecha_emision=date(2026, 10, 1), exento=100000, retencion=15250, total=84750)
+        e = imp.estimacion_f29(self.soc, 2026, 10)
+        self.assertEqual((e["debito"], e["credito"], e["iva"], e["retenciones"], e["total"]),
+                         (19000, 9500, 9500, 15250, 24750))

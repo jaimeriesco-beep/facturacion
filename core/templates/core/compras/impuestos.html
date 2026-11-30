@@ -1,0 +1,102 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}Impuestos{% endblock %}
+{% block contenido %}
+<p class="miga"><a href="{% url 'compras' %}">← Compras y gastos</a></p>
+<div class="titulo"><h1>Impuestos y pagos fiscales</h1>
+  <div class="acciones"><a class="boton" href="{% url 'compras' %}?tipo=impuestos">Ver en Compras</a></div></div>
+<p class="suave" style="margin-top:-6px">F29, contribuciones, sobretasa, F22, patentes y otros. Quedan en Compras como deuda con quien cobra (normalmente la Tesorería), con su vencimiento; se pagan y se concilian con el banco igual que una factura. Las contribuciones, sobretasa, patentes y permisos cuentan como gasto; el F29 y el F22 no, porque pagan IVA, retenciones o renta que ya están en otro lado.</p>
+
+<div class="tarjetas">
+  <div class="tarjeta"><div class="rotulo">Por pagar</div><div class="valor">{{ por_pagar|clp }}</div><div class="nota">{{ pendientes|length }} pendiente{{ pendientes|length|pluralize }}</div></div>
+  <div class="tarjeta"><div class="rotulo">Vencido</div><div class="valor{% if vencido %}{% endif %}">{{ vencido|clp }}</div></div>
+  <div class="tarjeta"><div class="rotulo">F29 {{ mes_estimacion }} (estimado)</div><div class="valor">{{ estimacion.total|clp }}</div>
+    <div class="nota">IVA {{ estimacion.iva|clp }} + retenciones {{ estimacion.retenciones|clp }}</div></div>
+</div>
+
+<div class="panel tabla-panel">
+  <h2>Pendientes</h2>
+  {% if pendientes %}
+  <table>
+    <thead><tr><th>Vence</th><th>Impuesto</th><th>Quién cobra</th><th class="num">Monto</th><th>Pago y banco</th><th></th></tr></thead>
+    <tbody>{% for c in pendientes %}
+      <tr><td data-rotulo="Vence">{{ c.fecha_vencimiento|date:"d/m/Y" }}</td><td data-rotulo="Impuesto"><a href="{% url 'compra' c.pk %}">{{ c }}</a>{% if c.exento %}<div class="suave">Cuenta como gasto</div>{% endif %}</td>
+        <td data-rotulo="Quién cobra">{{ c.proveedor.razon_social }}</td><td class="num" data-rotulo="Monto">{{ c.total|clp }}</td>
+        <td data-rotulo="Pago">{% if c.estado_pago == 'vencida' %}<span class="plazo p-vencida">Vencido · {{ c.saldo|clp }}</span>{% else %}<span class="plazo p-sin">Por pagar · {{ c.saldo|clp }}</span>{% endif %}</td>
+        <td class="num"><a href="{% url 'compra' c.pk %}">Pagar o conciliar</a></td></tr>
+    {% endfor %}</tbody>
+  </table>
+  <p class="ayuda">Al llegar el cargo en la cartola (por ejemplo «PAGO TESORERIA»), el ⚡ lo propone para conciliar con el impuesto pendiente.</p>
+  {% else %}<p class="vacio">No hay impuestos pendientes.</p>{% endif %}
+</div>
+
+<div class="dos">
+  <form method="post" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="uno">
+    <h2>Agregar un impuesto</h2>
+    {{ form.non_field_errors }}
+    <div class="campos">
+      {% for campo in form %}<div class="campo campo-{{ campo.name }}">{{ campo.label_tag }}{{ campo }}{% if campo.help_text %}<div class="ayuda">{{ campo.help_text }}</div>{% endif %}{{ campo.errors }}</div>{% endfor %}
+    </div>
+    <div class="acciones" style="margin-top:14px"><button class="primario" type="submit">Agregar</button></div>
+  </form>
+  <div>
+    <form method="post" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="cuotas">
+      <h2>Cuotas de contribuciones del año</h2>
+      <p class="ayuda">Copia los montos del aviso de la Tesorería (o de <em>tgr.cl</em>). Crea una deuda por cada cuota con su vencimiento.</p>
+      <div class="campos">
+        <div class="campo"><label>Tipo</label><select name="tipo"><option value="9102">Contribuciones</option><option value="9103">Sobretasa</option></select></div>
+        <div class="campo"><label>Rol de avalúo</label><input name="rol" maxlength="20" placeholder="123-45" required></div>
+        <div class="campo"><label>Año</label><input name="anio" type="number" min="2000" max="2100" value="{{ anio }}" required></div>
+        {% for i, vence in cuotas %}<div class="campo"><label>Cuota {{ i }} <span class="suave">(vence {{ vence }})</span></label><input name="cuota{{ i }}" inputmode="numeric" placeholder="0"></div>{% endfor %}
+      </div>
+      <div class="acciones" style="margin-top:14px"><button class="primario" type="submit">Registrar cuotas</button></div>
+    </form>
+    <div class="panel">
+      <h2>F29 de {{ mes_estimacion }}: lo que sabe la app</h2>
+      <table>
+        <tbody>
+          <tr><td>IVA débito (ventas)</td><td class="num">{{ estimacion.debito|clp }}</td></tr>
+          <tr><td>IVA crédito (compras)</td><td class="num">− {{ estimacion.credito|clp }}</td></tr>
+          {% if estimacion.remanente %}<tr><td>Remanente de crédito</td><td class="num">{{ estimacion.remanente|clp }}</td></tr>{% endif %}
+          <tr><td>IVA a pagar</td><td class="num">{{ estimacion.iva|clp }}</td></tr>
+          <tr><td>Retenciones de honorarios</td><td class="num">{{ estimacion.retenciones|clp }}</td></tr>
+          <tr><td><strong>Subtotal</strong></td><td class="num"><strong>{{ estimacion.total|clp }}</strong></td></tr>
+        </tbody>
+      </table>
+      <p class="ayuda">Es una referencia: el PPM, el remanente del mes anterior y otros conceptos se completan en el SII. Cuando lo declares, agrega el F29 con el monto real que te dio el SII.</p>
+    </div>
+  </div>
+</div>
+
+<div class="panel tabla-panel">
+  <h2>Pagados</h2>
+  {% if pagados %}
+  <table>
+    <thead><tr><th>Vencía</th><th>Impuesto</th><th>Quién cobra</th><th class="num">Monto</th><th>Banco</th></tr></thead>
+    <tbody>{% for c in pagados %}
+      <tr><td data-rotulo="Vencía">{{ c.fecha_vencimiento|date:"d/m/Y" }}</td><td data-rotulo="Impuesto"><a href="{% url 'compra' c.pk %}">{{ c }}</a></td><td data-rotulo="Quién cobra">{{ c.proveedor.razon_social }}</td><td class="num" data-rotulo="Monto">{{ c.total|clp }}</td>
+        <td data-rotulo="Banco">{% with ec=c.estado_conciliacion %}{% if ec == 'conciliada' %}<span class="conc conc-ok">⚡ Conciliado</span>{% elif ec == 'parcial' %}<span class="conc conc-parcial">⚡ En parte</span>{% elif ec == 'sin_banco' %}<span class="conc conc-manual">Pagado sin conciliar</span>{% elif ec == 'anulada' %}<span class="suave">Anulado</span>{% else %}<span class="conc conc-no">Sin conciliar</span>{% endif %}{% endwith %}</td></tr>
+    {% endfor %}</tbody>
+  </table>
+  {% include "core/_paginas.html" %}
+  {% else %}<p class="vacio">Aún no hay impuestos pagados.</p>{% endif %}
+</div>
+<script>
+(function () {
+  var tipo = document.getElementById("id_tipo");
+  if (!tipo) return;
+  function mostrar() {
+    var t = tipo.value;
+    var ver = {periodo: t === "9101", anio: t !== "9101", cuota: t === "9102" || t === "9103", rol: t === "9102" || t === "9103",
+               texto: ["9105", "9106", "9199"].indexOf(t) >= 0, rut_organismo: ["9105", "9199"].indexOf(t) >= 0,
+               nombre_organismo: ["9105", "9199"].indexOf(t) >= 0};
+    Object.keys(ver).forEach(function (k) {
+      var c = document.querySelector(".campo-" + k);
+      if (c) c.style.display = ver[k] ? "" : "none";
+    });
+  }
+  tipo.addEventListener("change", mostrar);
+  mostrar();
+})();
+</script>
+{% endblock %}

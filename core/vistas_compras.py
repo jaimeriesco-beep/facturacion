@@ -1,4 +1,5 @@
 """Pantallas del módulo de Compras."""
+import re
 from datetime import date, timedelta
 from urllib.parse import quote
 
@@ -15,8 +16,10 @@ from . import compras as rcv
 from . import honorarios as bhe
 from .paginas import paginar, volver_seguro
 from .forms import Fecha, FormBase
-from .models import (BOLETA_HONORARIOS, tasa_retencion, TIPOS_COMPRA, CategoriaGasto, Compra, Pago, PagoCompra, Proveedor,
+from .models import (BOLETA_HONORARIOS, CONTRIBUCIONES, F22, F29, IMPUESTOS, OTRO_IMPUESTO, PATENTE, PERMISO,
+                     SOBRETASA, tasa_retencion, TIPOS_COMPRA, CategoriaGasto, Compra, Pago, PagoCompra, Proveedor,
                      categorias_de, hoy)
+from .impuestos import CUOTAS_CONTRIBUCIONES
 from .utils import MESES, formatear_clp, normalizar_rut
 from .views import con_sociedad
 from .vistas_inventario import _excel
@@ -61,9 +64,11 @@ def compras(request):
     if g.get("tipo") == "nc":
         qs = qs.filter(tipo__in=(60, 61))
     elif g.get("tipo") == "facturas":
-        qs = qs.exclude(tipo__in=(60, 61, BOLETA_HONORARIOS))
+        qs = qs.exclude(tipo__in=(60, 61, BOLETA_HONORARIOS) + IMPUESTOS)
     elif g.get("tipo") == "honorarios":
         qs = qs.filter(tipo=BOLETA_HONORARIOS)
+    elif g.get("tipo") == "impuestos":
+        qs = qs.filter(tipo__in=IMPUESTOS)
     filas = list(qs)
     if g.get("conciliacion") == "conciliada":
         filas = [c for c in filas if c.estado_conciliacion == "conciliada"]
@@ -527,3 +532,103 @@ def honorarios(request):
     return render(request, "core/compras/honorarios.html", {
         "subir": subir, "form": form, "resultados": resultados, "meses": meses,
         "tasa": f"{tasa_retencion(hoy()) * 100:.2f}".replace(".", ",").rstrip("0").rstrip(",")})
+
+
+# ------------------------------------------------------------- Impuestos
+
+class ImpuestoForm(forms.Form):
+    tipo = forms.TypedChoiceField(label="Impuesto", coerce=int, choices=[
+        (F29, "F29 (IVA, PPM y retenciones)"), (CONTRIBUCIONES, "Contribuciones de bienes raíces"),
+        (SOBRETASA, "Sobretasa de contribuciones"), (F22, "F22 (renta anual)"), (PATENTE, "Patente municipal"),
+        (PERMISO, "Permiso de circulación"), (OTRO_IMPUESTO, "Otro")])
+    periodo = forms.CharField(label="Mes (F29)", required=False, widget=forms.TextInput(attrs={"type": "month"}),
+                              help_text="Mes que se declara. Vence el 20 del mes siguiente.")
+    anio = forms.IntegerField(label="Año", min_value=2000, max_value=2100, required=False)
+    cuota = forms.TypedChoiceField(label="Cuota", coerce=int, required=False, empty_value=None,
+                                   choices=[("", "—")] + [(i, f"Cuota {i} (vence {d}/{m:02d})")
+                                                          for i, (m, d) in CUOTAS_CONTRIBUCIONES.items()])
+    rol = forms.CharField(label="Rol de avalúo", max_length=20, required=False, help_text="Ej.: 123-45")
+    texto = forms.CharField(label="Detalle", max_length=30, required=False,
+                            help_text="Para patente, permiso u otro: ej. «1er semestre» o la patente del vehículo.")
+    monto = forms.IntegerField(label="Monto a pagar", min_value=1)
+    vencimiento = forms.DateField(label="Vence", required=False, widget=Fecha(),
+                                  help_text="Vacío: la fecha habitual de ese impuesto.")
+    rut_organismo = forms.CharField(label="RUT de quien cobra", max_length=12, required=False,
+                                    help_text="Vacío: Tesorería General de la República. Para patentes, la municipalidad.")
+    nombre_organismo = forms.CharField(label="Nombre de quien cobra", max_length=100, required=False)
+
+    def clean_rut_organismo(self):
+        rut = self.cleaned_data.get("rut_organismo", "").strip()
+        if not rut:
+            return ""
+        try:
+            return normalizar_rut(rut)
+        except forms.ValidationError as e:
+            raise forms.ValidationError(e.messages)
+
+    def clean(self):
+        d = super().clean()
+        tipo = d.get("tipo")
+        if tipo == F29:
+            m = re.fullmatch(r"(\d{4})-(\d{2})", d.get("periodo") or "")
+            if not m:
+                self.add_error("periodo", "Indica el mes del F29.")
+            else:
+                d["anio"], d["mes"] = int(m.group(1)), int(m.group(2))
+        else:
+            d["mes"] = None
+            if not d.get("anio"):
+                self.add_error("anio", "Indica el año.")
+        if tipo in (CONTRIBUCIONES, SOBRETASA) and not d.get("cuota"):
+            self.add_error("cuota", "Indica la cuota.")
+        if d.get("rut_organismo") and not d.get("nombre_organismo"):
+            self.add_error("nombre_organismo", "Indica el nombre.")
+        return d
+
+
+@con_sociedad
+def impuestos(request):
+    from . import impuestos as imp
+    soc = request.sociedad
+    form = ImpuestoForm(initial={"anio": hoy().year, "tipo": F29,
+                                 "periodo": f"{(hoy().replace(day=1) - timedelta(days=1)):%Y-%m}"})
+    if request.method == "POST" and request.POST.get("accion") == "cuotas":
+        try:
+            anio = int(request.POST.get("anio", ""))
+            tipo = int(request.POST.get("tipo", CONTRIBUCIONES))
+            montos = {i: int(re.sub(r"\D", "", request.POST.get(f"cuota{i}", "")) or 0) for i in range(1, 5)}
+        except ValueError:
+            messages.error(request, "Revisa el año y los montos.")
+            return redirect("compras_impuestos")
+        rol = request.POST.get("rol", "").strip()[:20]
+        creadas = [imp.registrar(soc, tipo, monto, anio, cuota=i, rol=rol)[1] for i, monto in montos.items() if monto]
+        messages.success(request, f"{sum(creadas)} cuota{'s' if sum(creadas) != 1 else ''} registrada{'s' if sum(creadas) != 1 else ''}"
+                         + (f"; {len(creadas) - sum(creadas)} ya estaba{'n' if len(creadas) - sum(creadas) != 1 else ''}." if len(creadas) > sum(creadas) else "."))
+        return redirect("compras_impuestos")
+    if request.method == "POST":
+        form = ImpuestoForm(request.POST)
+        if form.is_valid():
+            d = form.cleaned_data
+            c, nuevo = imp.registrar(soc, d["tipo"], d["monto"], d["anio"], mes=d["mes"], cuota=d.get("cuota"),
+                                     rol=d.get("rol", ""), texto=d.get("texto", ""), vencimiento=d.get("vencimiento"),
+                                     rut_organismo=d.get("rut_organismo") or None,
+                                     nombre_organismo=d.get("nombre_organismo") or None)
+            if nuevo:
+                messages.success(request, f"{c} registrado por {formatear_clp(c.total)}; vence el {c.fecha_vencimiento:%d/%m/%Y}.")
+            else:
+                messages.error(request, f"{c} ya estaba registrado.")
+            return redirect("compras_impuestos")
+    lista = list(soc.compras.filter(tipo__in=IMPUESTOS).select_related("proveedor").con_saldo()
+                 .order_by("-fecha_vencimiento", "-id"))
+    pendientes = [c for c in lista if c.saldo > 0]
+    pendientes.sort(key=lambda c: c.fecha_vencimiento or date.max)
+    pagados = [c for c in lista if c.saldo <= 0]
+    mes_ant = hoy().replace(day=1) - timedelta(days=1)
+    pagina, ctx_paginas = paginar(request, pagados, 20)
+    return render(request, "core/compras/impuestos.html", {
+        "form": form, "pendientes": pendientes, "pagados": list(pagina), **ctx_paginas,
+        "por_pagar": sum(c.saldo for c in pendientes),
+        "vencido": sum(c.saldo for c in pendientes if c.estado_pago == "vencida"),
+        "estimacion": imp.estimacion_f29(soc, mes_ant.year, mes_ant.month),
+        "mes_estimacion": f"{MESES[mes_ant.month - 1]} {mes_ant.year}", "anio": hoy().year,
+        "cuotas": [(i, f"{d}/{m:02d}") for i, (m, d) in CUOTAS_CONTRIBUCIONES.items()]})

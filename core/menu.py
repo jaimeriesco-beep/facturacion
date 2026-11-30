@@ -18,6 +18,7 @@ GRUPOS = [
         ("compras", "Compras y gastos", "Facturas de proveedores del SII", ["compra", "compra_nueva"]),
         ("compras_importar", "Importar desde el SII", "Registro de Compras (RCV)", []),
         ("compras_honorarios", "Boletas de honorarios", "Recibidas en el SII y retenciones", []),
+        ("compras_impuestos", "Impuestos", "F29, contribuciones, sobretasa y otros", []),
         ("proveedores", "Proveedores", "Datos, categoría y saldos", ["proveedor"]),
         ("compras_categorias", "Categorías de gasto", "En qué se gasta", []),
     ]),

@@ -22,6 +22,11 @@
         <tr><td>Retención (se paga en el F29)</td><td class="num">-{{ c.retencion|clp }}</td></tr>
         <tr class="total"><td>Líquido a pagar</td><td class="num">{{ c.total|clp }}</td></tr>
       </table>
+      {% elif c.es_impuesto %}
+      <table class="totales" style="margin-top:12px">
+        <tr class="total"><td>Monto a pagar</td><td class="num">{{ c.total|clp }}</td></tr>
+      </table>
+      <p class="ayuda">{% if c.exento %}Cuenta como gasto de la empresa.{% else %}No cuenta como gasto: paga IVA, retenciones o renta que ya están en otro lado.{% endif %} <a href="{% url 'compras_impuestos' %}">Ver todos los impuestos</a></p>
       {% else %}
       <table class="totales" style="margin-top:12px">
         {% if c.exento %}<tr><td>Exento</td><td class="num">{{ c.exento|clp }}</td></tr>{% endif %}

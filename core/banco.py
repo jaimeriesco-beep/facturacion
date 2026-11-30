@@ -789,7 +789,8 @@ def movimientos_por_conciliar(sociedad):
           .select_related("cuenta", "categoria")
           .annotate(conciliado_a=Sum("conciliaciones__monto", default=0)))
     return [m for m in qs if m.por_conciliar > 0
-            and (not m.categoria_id or m.categoria.nombre in (COBRO_CLIENTES, PAGO_PROVEEDORES))]
+            and (not m.categoria_id or m.categoria.nombre in (COBRO_CLIENTES, PAGO_PROVEEDORES)
+                 or m.categoria.grupo == "Impuestos y contribuciones")]
 
 
 PREFIJOS_BANCO = re.compile(

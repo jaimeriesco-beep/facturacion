@@ -943,7 +943,18 @@ TIPOS_COMPRA = {
     55: "Nota de débito", 56: "Nota de débito electrónica", 60: "Nota de crédito",
     61: "Nota de crédito electrónica", 914: "Declaración de ingreso (DIN)",
     9001: "Boleta de honorarios electrónica",
+    # Impuestos y pagos fiscales (códigos internos)
+    9101: "Formulario 29 (IVA, PPM y retenciones)", 9102: "Contribuciones de bienes raíces",
+    9103: "Sobretasa de contribuciones", 9104: "Formulario 22 (renta anual)", 9105: "Patente municipal",
+    9106: "Permiso de circulación", 9199: "Otro impuesto o pago fiscal",
 }
+F29, CONTRIBUCIONES, SOBRETASA, F22, PATENTE, PERMISO, OTRO_IMPUESTO = 9101, 9102, 9103, 9104, 9105, 9106, 9199
+IMPUESTOS = (F29, CONTRIBUCIONES, SOBRETASA, F22, PATENTE, PERMISO, OTRO_IMPUESTO)
+CORTOS_IMPUESTO = {F29: "F29", CONTRIBUCIONES: "Contribuciones", SOBRETASA: "Sobretasa", F22: "F22",
+                   PATENTE: "Patente municipal", PERMISO: "Permiso de circulación", OTRO_IMPUESTO: "Impuesto"}
+# El F29 y el F22 no son gasto: son IVA ya cobrado, pagos provisionales, retenciones o impuesto a la renta.
+IMPUESTOS_GASTO = (CONTRIBUCIONES, SOBRETASA, PATENTE, PERMISO, OTRO_IMPUESTO)
+TESORERIA = ("60805000-0", "Tesorería General de la República", "TESORERIA, TGR, TESORERIA GENERAL")
 BOLETA_HONORARIOS = 9001   # código interno (no es un DTE): boletas de honorarios recibidas
 # Retención de honorarios (Ley 21.133): sube cada 1 de enero hasta 17 %.
 TASAS_RETENCION = {2023: "13.0", 2024: "13.75", 2025: "14.5", 2026: "15.25", 2027: "16", 2028: "17"}
@@ -1019,6 +1030,8 @@ class Compra(models.Model):
                                                name="compra_unica")]
 
     def __str__(self):
+        if self.es_impuesto:
+            return self.tipo_compra or self.tipo_corto
         return f"{self.tipo_corto} N° {self.folio}"
 
     @property
@@ -1031,6 +1044,8 @@ class Compra(models.Model):
             return "DIN"
         if self.tipo == BOLETA_HONORARIOS:
             return "Boleta de honorarios"
+        if self.tipo in IMPUESTOS:
+            return CORTOS_IMPUESTO[self.tipo]
         return "Factura exenta" if self.tipo in (32, 34) else "Factura"
 
     @property
@@ -1040,6 +1055,10 @@ class Compra(models.Model):
     @property
     def es_honorarios(self):
         return self.tipo == BOLETA_HONORARIOS
+
+    @property
+    def es_impuesto(self):
+        return self.tipo in IMPUESTOS
 
     @property
     def bruto(self):

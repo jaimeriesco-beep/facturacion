@@ -21,3 +21,13 @@ def volver_seguro(request, prefijo, defecto):
     if destino.startswith(prefijo) and not destino.startswith("//") and "\\" not in destino:
         return destino
     return defecto
+
+def filtrar_conciliacion(qs, valor):
+    """conciliada / sin (todo lo que aún no está conciliado del todo)."""
+    from django.db.models import F, Q
+    hecha = Q(conciliado_a__gt=0, conciliado_a__gte=F("pagado_a"))
+    if valor == "conciliada":
+        return [d for d in qs.filter(hecha) if d.estado_conciliacion == "conciliada"]
+    if valor == "sin":
+        return [d for d in qs if d.estado_conciliacion in ("parcial", "sin_banco", "pendiente")]
+    return qs

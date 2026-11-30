@@ -610,3 +610,10 @@ tr:target td { background: var(--verde-claro); transition: background 1.5s; }
 .lista-asignaciones li { display: flex; gap: 6px; align-items: baseline; }
 .lista-asignaciones .monto { margin-left: auto; font-weight: 600; }
 .propuesta-rayo { border-left: 3px solid #e0a800; }
+/* Estado de conciliación en listados */
+.conc { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+.conc-ok { background: var(--verde-claro); color: var(--verde-oscuro); }
+.conc-parcial { background: #fdf1d6; color: #8a5a00; }
+.conc-manual { background: #eef3fb; color: #1f5fae; }
+.conc-no { background: #f1f2ef; color: var(--suave); }
+.conc-linea { margin-top: 4px; }

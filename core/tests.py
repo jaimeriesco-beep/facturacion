@@ -1959,6 +1959,23 @@ class RayoTests(Base):
         self.assertEqual(Compra.objects.con_saldo().get(pk=self.compra.pk).saldo, 0)
         self.assertEqual(sugerencias_automaticas(self.soc), [])
 
+    def test_listados_muestran_si_esta_conciliada_con_el_banco(self):
+        from .banco import conciliar
+        from .models import Pago
+        conciliar(self.m_nombre, [(Documento.objects.con_saldo().get(pk=self.f1.pk), 119000)])
+        Pago.objects.create(documento=self.f2, fecha=date(2026, 11, 9), monto=59500, medio="transferencia")
+        r = self.client.get(reverse("documentos"))
+        estados = {d.folio: d.estado_conciliacion for d in r.context["documentos"]}
+        self.assertEqual((estados[10], estados[11], estados[12]), ("conciliada", "sin_banco", "pendiente"))
+        self.assertContains(r, "⚡ Conciliada")
+        r = self.client.get(reverse("documentos"), {"conciliacion": "conciliada"})
+        self.assertEqual([d.folio for d in r.context["documentos"]], [10])
+        r = self.client.get(reverse("documentos"), {"conciliacion": "sin"})
+        self.assertEqual(sorted(d.folio for d in r.context["documentos"]), [11, 12])
+        conciliar(self.m_compra, [(self.compra.__class__.objects.con_saldo().get(pk=self.compra.pk), 23800)])
+        r = self.client.get(reverse("compras"), {"conciliacion": "conciliada"})
+        self.assertEqual([c.estado_conciliacion for c in r.context["compras"]], ["conciliada"])
+
     def test_rechazar_y_sugerencia_unica_por_monto(self):
         from .banco import sugerencias_automaticas
         self.f3.a_papelera()                                        # queda una sola factura de 59.500

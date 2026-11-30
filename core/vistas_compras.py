@@ -65,6 +65,10 @@ def compras(request):
     elif g.get("tipo") == "honorarios":
         qs = qs.filter(tipo=BOLETA_HONORARIOS)
     filas = list(qs)
+    if g.get("conciliacion") == "conciliada":
+        filas = [c for c in filas if c.estado_conciliacion == "conciliada"]
+    elif g.get("conciliacion") == "sin":
+        filas = [c for c in filas if c.estado_conciliacion in ("parcial", "sin_banco", "pendiente")]
     estado = g.get("estado", "")
     if estado:
         filas = [c for c in filas if c.estado_pago == estado or (estado == "por_pagar" and c.saldo > 0)]
@@ -72,12 +76,12 @@ def compras(request):
         return _excel(f"compras-{periodo or 'todas'}",
                       ["Período", "Fecha", "Tipo", "Folio", "RUT proveedor", "Proveedor", "Categoría",
                        "Exento / bruto honorarios", "Neto", "IVA recuperable", "IVA no recuperable", "Otros impuestos",
-                       "Retención honorarios", "Total", "Pagado", "Saldo", "Vence", "Estado SII"],
+                       "Retención honorarios", "Total", "Pagado", "Saldo", "Vence", "Estado SII", "Conciliación"],
                       [[c.periodo, c.fecha_emision, c.get_tipo_display(), c.folio, c.proveedor.rut,
                         c.proveedor.razon_social, str(c.categoria or ""), c.signo * c.exento,
                         c.signo * c.neto, c.signo * c.iva, c.signo * c.iva_no_recuperable,
                         c.signo * c.otros_impuestos, c.retencion, c.signo * c.total, c.pagado, c.saldo,
-                        c.fecha_vencimiento, c.get_estado_rcv_display()] for c in filas])
+                        c.fecha_vencimiento, c.get_estado_rcv_display(), c.estado_conciliacion_texto] for c in filas])
     pagina, ctx_paginas = paginar(request, filas)
     return render(request, "core/compras/compras.html", {
         "compras": list(pagina), **ctx_paginas, "n_total": len(filas), "categorias": categorias, "periodos": [(p, _nombre_periodo(p)) for p in periodos],

@@ -27,7 +27,7 @@ from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 
 from . import banco, marketing, resumen
-from .paginas import paginar
+from .paginas import filtrar_conciliacion, paginar
 from . import inventario
 from .dte import servicio
 from .dte.motor import ErrorDTE
@@ -467,6 +467,9 @@ def documentos(request, cotizaciones=False):
     if mes in meses:
         anio, m = mes.split("-")
         qs = qs.filter(fecha_emision__year=int(anio), fecha_emision__month=int(m))
+    conciliacion = request.GET.get("conciliacion", "")
+    if conciliacion in ("conciliada", "sin") and not cotizaciones:
+        qs = filtrar_conciliacion(qs, conciliacion)
     _purgar(request.sociedad)
     deshacer = request.session.pop("deshacer_papelera", None)
     deshacer = (Documento.todos.filter(pk=deshacer, sociedad=request.sociedad,
@@ -477,7 +480,7 @@ def documentos(request, cotizaciones=False):
         "tipos": [t for t in TIPOS if t[0] != COTIZACION],
         "estados": Documento.ESTADOS[:2], "tipo": tipo, "estado": estado, "q": q,
         "meses": [(m, f"{MESES[int(m[5:]) - 1].capitalize()} {m[:4]}") for m in meses], "mes": mes,
-        "cotizaciones": cotizaciones, "COTIZACION": COTIZACION})
+        "cotizaciones": cotizaciones, "COTIZACION": COTIZACION, "conciliacion": conciliacion})
 
 
 def _editar_con_lineas(request, form, lineas, al_guardar, contexto):

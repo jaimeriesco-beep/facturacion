@@ -221,6 +221,7 @@ class DocumentoQuerySet(models.QuerySet):
             pagado_a=suma(Pago.objects.filter(documento=OuterRef("pk")), "documento", "monto"),
             nc_a=suma(notas.filter(tipo=NOTA_CREDITO), "referencia", "total"),
             nd_a=suma(notas.filter(tipo=NOTA_DEBITO), "referencia", "total"),
+            conciliado_a=suma(Conciliacion.objects.filter(pago__documento=OuterRef("pk")), "pago__documento", "monto"),
         ).annotate(saldo_a=F("total") + F("nd_a") - F("nc_a") - F("pagado_a"))
 
     def con_asociados(self):
@@ -548,6 +549,17 @@ class Documento(models.Model):
             return "pronto", "Vence hoy"
         texto = f"Falta{'n' if dias != 1 else ''} {dias} día{'s' if dias != 1 else ''}"
         return ("pronto" if dias <= DIAS_AVISO else "al-dia"), texto
+
+    @property
+    def estado_conciliacion(self):
+        """«conciliada», «parcial», «sin_banco» (pagada a mano) o «pendiente»; «» si no aplica."""
+        if self.tipo not in POR_COBRAR or self.estado != self.EMITIDO or self.es_prueba:
+            return ""
+        return _estado_conciliacion(self)
+
+    @property
+    def estado_conciliacion_texto(self):
+        return ESTADOS_CONCILIACION.get(self.estado_conciliacion, "")
 
     @property
     def estado_cobro(self):
@@ -947,7 +959,28 @@ class CompraQuerySet(models.QuerySet):
     def con_saldo(self):
         pagado = (PagoCompra.objects.filter(compra=OuterRef("pk")).values("compra")
                   .annotate(s=Sum("monto")).values("s"))
-        return self.annotate(pagado_a=Coalesce(Subquery(pagado, output_field=BigIntegerField()), Value(0)))
+        conciliado = (Conciliacion.objects.filter(pago_compra__compra=OuterRef("pk")).values("pago_compra__compra")
+                      .annotate(s=Sum("monto")).values("s"))
+        return self.annotate(pagado_a=Coalesce(Subquery(pagado, output_field=BigIntegerField()), Value(0)),
+                             conciliado_a=Coalesce(Subquery(conciliado, output_field=BigIntegerField()), Value(0)))
+
+
+def _estado_conciliacion(doc):
+    if hasattr(doc, "conciliado_a"):
+        conciliado = doc.conciliado_a
+    else:
+        from django.db.models import Q as _Q
+        filtro = _Q(pago_compra__compra=doc) if isinstance(doc, Compra) else _Q(pago__documento=doc)
+        conciliado = Conciliacion.objects.filter(filtro).aggregate(s=Sum("monto"))["s"] or 0
+    if conciliado > 0 and conciliado >= doc.pagado and doc.saldo <= 0:
+        return "conciliada"
+    if conciliado > 0:
+        return "parcial"
+    return "sin_banco" if doc.pagado > 0 else "pendiente"
+
+
+ESTADOS_CONCILIACION = {"conciliada": "Conciliada", "parcial": "Conciliada en parte",
+                        "sin_banco": "Pagada sin conciliar", "pendiente": "Sin conciliar"}
 
 
 class Compra(models.Model):
@@ -1037,6 +1070,16 @@ class Compra(models.Model):
         if self.es_nota_credito or self.estado_rcv == "anulada":
             return 0
         return max(self.total - self.pagado, 0)
+
+    @property
+    def estado_conciliacion(self):
+        if self.es_nota_credito or self.estado_rcv == "anulada":
+            return ""
+        return _estado_conciliacion(self)
+
+    @property
+    def estado_conciliacion_texto(self):
+        return ESTADOS_CONCILIACION.get(self.estado_conciliacion, "")
 
     @property
     def estado_pago(self):

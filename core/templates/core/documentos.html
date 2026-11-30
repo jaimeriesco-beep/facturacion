@@ -19,14 +19,19 @@
   <input type="search" name="q" value="{{ q }}" placeholder="Cliente, RUT o folio">
   <select name="mes" aria-label="Mes" onchange="this.form.submit()"><option value="">Todos los meses</option>{% for v, n in meses %}<option value="{{ v }}" {% if mes == v %}selected{% endif %}>{{ n }}</option>{% endfor %}</select>
   {% if not cotizaciones %}<select name="tipo"><option value="">Todos los tipos</option>{% for codigo, nombre in tipos %}<option value="{{ codigo }}" {% if tipo == codigo|stringformat:"s" %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>{% endif %}
-  <select name="estado"><option value="">Todos los estados</option>{% for codigo, nombre in estados %}<option value="{{ codigo }}" {% if estado == codigo %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>
+{% if not cotizaciones %}  <select name="conciliacion" aria-label="Conciliación con el banco">
+    <option value="">Conciliadas y sin conciliar</option>
+    <option value="conciliada" {% if conciliacion == 'conciliada' %}selected{% endif %}>⚡ Conciliadas con el banco</option>
+    <option value="sin" {% if conciliacion == 'sin' %}selected{% endif %}>Sin conciliar</option>
+  </select>
+{% endif %}  <select name="estado"><option value="">Todos los estados</option>{% for codigo, nombre in estados %}<option value="{{ codigo }}" {% if estado == codigo %}selected{% endif %}>{{ nombre }}</option>{% endfor %}</select>
   <button type="submit">Filtrar</button>
   <a class="enlace-papelera" href="{% url 'papelera' %}"><svg class="icono" aria-hidden="true"><use href="{% static 'core/iconos.svg' %}#eliminar"/></svg>Papelera</a>
 </form>
 <div class="panel tabla-panel">
   {% if documentos %}
   <table>
-    <thead><tr><th>Documento</th><th>Cliente</th><th>Emisión</th><th>{% if cotizaciones %}Válida hasta{% else %}Vencimiento{% endif %}</th><th>Estado</th><th class="num">Total</th><th class="num">Saldo</th><th></th></tr></thead>
+    <thead><tr><th>Documento</th><th>Cliente</th><th>Emisión</th><th>{% if cotizaciones %}Válida hasta{% else %}Vencimiento{% endif %}</th><th>Estado</th><th class="num">Total</th><th class="num">Saldo</th>{% if not cotizaciones %}<th>Banco</th>{% endif %}<th></th></tr></thead>
     <tbody>
     {% for d in documentos %}
       <tr>
@@ -37,6 +42,7 @@
         <td>{% if d.estado_cobro %}<span class="etiqueta e-{{ d.estado_cobro }}">{{ d.estado_cobro|capfirst }}</span>{% else %}<span class="etiqueta e-{{ d.estado }}">{{ d.get_estado_display }}</span>{% endif %}</td>
         <td class="num">{{ d.total|clp }}</td>
         <td class="num">{% if d.estado_cobro %}{{ d.saldo|clp }}{% else %}—{% endif %}</td>
+        {% if not cotizaciones %}<td data-rotulo="Banco">{% with ec=d.estado_conciliacion %}{% if ec == 'conciliada' %}<span class="conc conc-ok" title="Conciliada con el banco">⚡ Conciliada</span>{% elif ec == 'parcial' %}<span class="conc conc-parcial" title="Una parte del pago está conciliada con el banco">⚡ En parte</span>{% elif ec == 'sin_banco' %}<span class="conc conc-manual" title="Tiene pagos registrados a mano, sin un movimiento del banco">Pagada sin conciliar</span>{% elif ec == 'pendiente' %}<span class="conc conc-no">Sin conciliar</span>{% else %}<span class="suave">—</span>{% endif %}{% endwith %}</td>{% endif %}
         <td class="fila-acciones">
           {% if d.n_asociados %}<button type="button" class="chico" data-ver="{% url 'documento_asociados' d.pk %}" data-titulo="Documentos asociados a {{ d }}" title="Documentos asociados">Asociados ({{ d.n_asociados }})</button>{% endif %}
           {% if d.estado == 'emitido' %}<button type="button" class="icono-accion accion-enviar" data-ver="{% url 'documento_correo' d.pk %}?volver=lista" data-titulo="Enviar {{ d }} por correo" title="Enviar por correo" aria-label="Enviar {{ d }} por correo"><svg class="icono" aria-hidden="true"><use href="{% static 'core/iconos.svg' %}#enviar"/></svg></button>{% endif %}

@@ -46,6 +46,11 @@
     <option value="vencida" {% if g.estado == 'vencida' %}selected{% endif %}>Vencidas</option>
     <option value="pagada" {% if g.estado == 'pagada' %}selected{% endif %}>Pagadas</option>
   </select>
+  <select name="conciliacion" onchange="this.form.submit()" aria-label="Conciliación con el banco">
+    <option value="">Conciliadas y sin conciliar</option>
+    <option value="conciliada" {% if g.conciliacion == 'conciliada' %}selected{% endif %}>⚡ Conciliadas con el banco</option>
+    <option value="sin" {% if g.conciliacion == 'sin' %}selected{% endif %}>Sin conciliar</option>
+  </select>
   <button type="submit">Filtrar</button>
   <a class="enlace-papelera" href="?{% if request.GET.urlencode %}{{ request.GET.urlencode }}&amp;{% endif %}formato=excel">Descargar Excel</a>
 </form>
@@ -54,7 +59,7 @@
 <div class="panel tabla-panel">
   {% if compras %}
   <table class="tabla-compras">
-    <thead><tr><th class="c-sel"><input type="checkbox" id="sel-todas" aria-label="Seleccionar todas"></th><th>Fecha</th><th>Documento</th><th>Proveedor</th><th>Categoría</th><th class="num">Neto</th><th class="num">Total</th><th>Pago</th></tr></thead>
+    <thead><tr><th class="c-sel"><input type="checkbox" id="sel-todas" aria-label="Seleccionar todas"></th><th>Fecha</th><th>Documento</th><th>Proveedor</th><th>Categoría</th><th class="num">Neto</th><th class="num">Total</th><th>Pago y banco</th></tr></thead>
     <tbody>
     {% for c in compras %}
       <tr id="compra-{{ c.pk }}">
@@ -65,7 +70,7 @@
         <td data-rotulo="Categoría">{% if c.categoria %}{{ c.categoria }}{% else %}<span class="suave">Sin categoría</span>{% endif %}</td>
         <td class="num" data-rotulo="Neto">{% if c.es_nota_credito %}-{% endif %}{{ c.neto|add:c.exento|clp }}</td>
         <td class="num" data-rotulo="Total">{% if c.es_nota_credito %}-{% endif %}{{ c.total|clp }}</td>
-        <td data-rotulo="Pago">{% if c.estado_pago == 'nc' %}<span class="suave">Nota de crédito</span>{% elif c.estado_pago == 'anulada' %}<span class="suave">Anulada</span>{% elif c.estado_pago == 'pagada' %}<span class="plazo p-al-dia">Pagada</span>{% elif c.estado_pago == 'vencida' %}<span class="plazo p-vencida">Vencida · {{ c.saldo|clp }}</span>{% else %}<span class="plazo p-sin">Por pagar · {{ c.saldo|clp }}</span>{% endif %}</td>
+        <td data-rotulo="Pago">{% if c.estado_pago == 'nc' %}<span class="suave">Nota de crédito</span>{% elif c.estado_pago == 'anulada' %}<span class="suave">Anulada</span>{% elif c.estado_pago == 'pagada' %}<span class="plazo p-al-dia">Pagada</span>{% elif c.estado_pago == 'vencida' %}<span class="plazo p-vencida">Vencida · {{ c.saldo|clp }}</span>{% else %}<span class="plazo p-sin">Por pagar · {{ c.saldo|clp }}</span>{% endif %}<div class="conc-linea">{% with ec=c.estado_conciliacion %}{% if ec == 'conciliada' %}<span class="conc conc-ok" title="Conciliada con el banco">⚡ Conciliada</span>{% elif ec == 'parcial' %}<span class="conc conc-parcial" title="Una parte del pago está conciliada con el banco">⚡ En parte</span>{% elif ec == 'sin_banco' %}<span class="conc conc-manual" title="Tiene pagos registrados a mano, sin un movimiento del banco">Pagada sin conciliar</span>{% elif ec == 'pendiente' %}<span class="conc conc-no">Sin conciliar</span>{% else %}<span class="suave">—</span>{% endif %}{% endwith %}</div></td>
       </tr>
     {% endfor %}
     </tbody>

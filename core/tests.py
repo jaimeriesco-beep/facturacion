@@ -2112,6 +2112,7 @@ class HonorariosTests(Base):
         self.assertEqual(r.context["gasto"], 200000)
         r = self.client.get(reverse("compras_honorarios"))
         self.assertEqual(r.context["meses"][0]["retencion"], 30500)
+        self.assertContains(r, 'accept=".xls,.xlsx,.htm,.html,.csv,.txt,.pdf"')    # se pueden elegir los Excel del SII
 
     def test_informe_anual_no_crea_boletas_y_sirve_de_control(self):
         from .models import Compra

@@ -161,6 +161,12 @@ class VariosArchivosField(forms.FileField):
         return [uno(data, initial)]
 
 
+class ImportarHonorariosForm(forms.Form):
+    archivos = VariosArchivosField(
+        label="Informes o boletas del SII",
+        widget=VariosArchivos(attrs={"accept": ".xls,.xlsx,.htm,.html,.csv,.txt,.pdf"}))
+
+
 class ImportarRCVForm(forms.Form):
     archivos = VariosArchivosField(label="Archivos del RCV (CSV)")
     estado = forms.ChoiceField(
@@ -456,7 +462,7 @@ def honorarios(request):
     """Boletas de honorarios recibidas: importar desde el SII, registrar a mano y ver retenciones."""
     soc = request.sociedad
     resultados, form = [], BoletaHonorariosForm(sociedad=soc, initial={"fecha": hoy()})
-    subir = ImportarRCVForm(None)
+    subir = ImportarHonorariosForm(None)
     if request.method == "POST" and request.POST.get("accion") == "manual":
         form = BoletaHonorariosForm(request.POST, sociedad=soc)
         if form.is_valid():
@@ -477,7 +483,7 @@ def honorarios(request):
                                           f"retención {formatear_clp(c.retencion)}.")
                 return redirect("compras_honorarios")
     elif request.method == "POST":
-        subir = ImportarRCVForm(request.POST, request.FILES)
+        subir = ImportarHonorariosForm(request.POST, request.FILES)
         if subir.is_valid():
             for archivo in subir.cleaned_data["archivos"]:
                 if archivo.size > 5 * 1024 * 1024:

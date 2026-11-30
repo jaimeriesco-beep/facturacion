@@ -215,6 +215,13 @@ def importar(sociedad, contenido):
     r = {"nuevas": 0, "actualizadas": 0, "sin_cambios": 0, "anuladas": 0, "proveedores_nuevos": 0,
          "bruto": 0, "retenido": 0, "errores": [], "periodos": set()}
     filas = leer(contenido)
+    if contenido[:5] != b"%PDF-" and sociedad.rut:
+        cabecera = _decodificar(contenido[:3000]) if contenido[:2] not in (b"PK", b"\xd0\xcf") else ""
+        if m := re.search(r"Contribuyente:.{0,200}?RUT\s*:\s*(\d{7,8})-?([\dkK])", cabecera, re.S | re.I):
+            rut = f"{m.group(1)}-{m.group(2).upper()}"
+            if rut != sociedad.rut:
+                raise ErrorRCV(f"El informe es de otro RUT ({rut}), no de {sociedad}. "
+                               "Cambia de sociedad arriba antes de subirlo.")
     for f in filas:
         if f.get("receptor") and sociedad.rut:
             try:
@@ -245,6 +252,11 @@ def importar(sociedad, contenido):
         proveedor, creado = Proveedor.objects.get_or_create(
             sociedad=sociedad, rut=rut, defaults={"razon_social": (f.get("nombre") or rut)[:100]})
         r["proveedores_nuevos"] += creado
+        nombre = (f.get("nombre") or "").strip()
+        if not creado and len(nombre) > len(proveedor.razon_social) \
+                and nombre.upper().startswith(proveedor.razon_social.upper()):
+            proveedor.razon_social = nombre[:100]      # el informe del SII corta los nombres largos
+            proveedor.save(update_fields=["razon_social"])
         campos = {"fecha_emision": fecha, "periodo": f"{fecha:%Y-%m}", "exento": bruto, "neto": 0, "iva": 0,
                   "retencion": retenido, "total": pagado, "estado_rcv": "anulada" if anulada else "registro"}
         compra = Compra.objects.filter(sociedad=sociedad, proveedor=proveedor, tipo=BOLETA_HONORARIOS,

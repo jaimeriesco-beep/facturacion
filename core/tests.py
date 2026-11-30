@@ -2164,6 +2164,29 @@ class HonorariosTests(Base):
         self.assertEqual((b.retencion, b.total), (0, 100000))
         self.assertContains(self.subir(boleta("76.086.428-5")), "otro RUT")
 
+    def test_planilla_mensual_real_del_sii(self):
+        from .models import Compra, Proveedor
+        Proveedor.objects.create(sociedad=self.soc, rut="12345678-5", razon_social="JUAN PEREZ SO")   # nombre cortado
+        mensual = ('<table border="1"><tr><td colspan="10">Contribuyente: EMPRESA<br> RUT : 77552628-9<p></p> '
+                   'Informe correpondiente al mes 11 del año 2026</td></tr>'
+                   '<tr class="normal"><td colspan="4">Boleta</td><td colspan="3">Emisor</td><td colspan="3">Honorarios</td></tr>'
+                   '<tr class="normal"><td> N&deg;</td><td> Fecha</td><td> Estado</td><td> Fecha Anulaci&oacute;n</td>'
+                   '<td> Rut</td><td> Nombre o Raz&oacute;n&nbsp;Social</td><td> Soc. Prof.</td><td> Brutos</td>'
+                   '<td> Retenido</td><td> Pagado</td></tr>'
+                   '<tr><td>32</td><td>23/11/2026</td><td>VIGENTE </td><td> </td><td>12345678-5</td>'
+                   '<td>JUAN PEREZ SOTO</td><td>NO</td><td>10000</td><td>0</td><td>10000</td></tr>'
+                   '<tr><td>33</td><td>24/11/2026</td><td>VIGENTE </td><td> </td><td>11111111-1</td>'
+                   '<td>ANA DISENO</td><td>NO</td><td>20000</td><td>3050</td><td>16950</td></tr>'
+                   '<tr><td>34</td><td>25/11/2026</td><td>ANULADA </td><td>26/11/2026</td><td>11111111-1</td>'
+                   '<td>ANA DISENO</td><td>NO</td><td>5000</td><td>763</td><td>4237</td></tr>'
+                   '<tr><td colspan="7">Totales* :</td><td>30000</td><td></td><td>26950</td></tr></table>')
+        r = self.subir(mensual.encode("latin-1"), "file_informeMensualREC_1.xls")
+        self.assertContains(r, "2 nuevas")
+        self.assertEqual(sorted(Compra.objects.values_list("folio", "retencion", "total")),
+                         [(32, 0, 10000), (33, 3050, 16950)])
+        self.assertEqual(Proveedor.objects.get(rut="12345678-5").razon_social, "JUAN PEREZ SOTO")
+        self.assertContains(self.subir(mensual.replace("77552628-9", "76086428-5").encode(), "otro.xls"), "otro RUT")
+
     def test_lee_csv_y_pdf(self):
         from .honorarios import leer
         csv = ("N°;Estado;Fecha;Rut;Nombre o Razón Social;Soc. Prof.;Brutos;Retenido;Pagado\n"

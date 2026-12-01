@@ -134,7 +134,7 @@ class ImportarCartolaForm(forms.Form):
     archivos = VariosArchivosField(label="Cartolas")
     cuenta = forms.ModelChoiceField(label="Cuenta", queryset=CuentaBancaria.objects.none(), required=False,
                                     empty_label="Reconocerla desde la cartola")
-    otro_rut = forms.BooleanField(label="Importar aunque la cartola sea de otro RUT", required=False)
+    otro_rut = forms.BooleanField(label="Importar aunque la cartola sea de otro titular", required=False)
 
     def __init__(self, *args, sociedad, **kwargs):
         super().__init__(*args, **kwargs)

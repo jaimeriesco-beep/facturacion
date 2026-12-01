@@ -214,7 +214,10 @@ document.addEventListener("focusout", (e) => {
     zona.querySelector("button").addEventListener("click", () => {
       const tanda = document.createElement("input");
       tanda.type = "file"; tanda.multiple = true; tanda.accept = input.accept;
-      tanda.addEventListener("change", () => agregar(tanda.files));
+      tanda.className = "input-oculto";
+      // Dentro de la página: Safari no siempre avisa la elección si el selector no está en el documento.
+      zona.appendChild(tanda);
+      tanda.addEventListener("change", () => { agregar(tanda.files); tanda.remove(); });
       tanda.click();
     });
     ["dragenter", "dragover"].forEach((ev) => zona.addEventListener(ev, (e) => { e.preventDefault(); zona.classList.add("encima"); }));

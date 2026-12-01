@@ -2517,7 +2517,7 @@ class CartolaPDFTests(Base):
         c = canvas.Canvas(salida)
         c.drawString(50, 700, "Factura de venta")
         c.save()
-        self.assertContains(self.subir(salida.getvalue()), "no tiene el formato de cartola")
+        self.assertContains(self.subir(salida.getvalue()), "no tiene un formato de cartola")
 
 
 class ImpuestosTests(Base):
@@ -2621,3 +2621,105 @@ class SumaListadosTests(Base):
         self.assertEqual((s["n"], s["neto"], s["total"], s["anuladas"]), (3, 40000, 47600, 1))
         s = self.client.get(reverse("compras"), {"periodo": "2026-10"}).context["suma"]
         self.assertEqual((s["n"], s["total"]), (1, 59500))
+
+
+def pdf_estado_cuenta_chile(filas, inicial, desde="15/12/2025", hasta="15/01/2026", titular="VERDE VERTICAL SpA",
+                            cuenta="1234567890", por_pagina=4, saldo_final=None):
+    """PDF con la estructura del «Estado de Cuenta» (cartola emitida) del Banco de Chile, con datos inventados.
+    filas: (dia/mes, descripción con | para 2ª línea, sucursal, docto, cargo, abono, saldo impreso o None)."""
+    import io
+    from reportlab.lib.pagesizes import letter
+    from reportlab.pdfgen import canvas
+    salida = io.BytesIO()
+    c = canvas.Canvas(salida, pagesize=letter)
+    alto = letter[1]
+    t = lambda x, y, s: c.drawString(x, alto - y, s)  # noqa: E731
+    d = lambda x1, y, s: c.drawRightString(x1, alto - y, s)  # noqa: E731
+    clp = lambda n: f"{n:,}".replace(",", ".")  # noqa: E731
+
+    def cabecera(pagina, total):
+        c.setFont("Helvetica", 8)
+        t(20, 120, "Estado de Cuenta")
+        t(20, 150, "SR(A)(ES)")
+        t(20, 160, titular)
+        t(317, 204, f"N° DE CUENTA : {cuenta}")
+        t(317, 218, f"CARTOLA N° : 7    N° DE PAGINA : {pagina} DE{total}")
+        t(317, 232, f"DESDE : {desde}")
+        t(473, 232, f"HASTA : {hasta}")
+        for x, s in ((20.7, "FECHA"), (87.7, "DETALLE DE TRANSACCION"), (242.3, "SUCURSAL"), (304, "N° DOCTO"),
+                     (353.7, "MONTO CHEQUES"), (433.2, "MONTO DEPOSITOS"), (539, "SALDO")):
+            t(x, 247, s)
+        t(17.8, 256, "DIA/MES"); t(367.7, 256, "O CARGOS"); t(450.7, 256, "O ABONOS")
+        return 274
+
+    paginas = [filas[i:i + por_pagina] for i in range(0, len(filas), por_pagina)] or [[]]
+    final = saldo_final if saldo_final is not None else inicial + sum(f[5] - f[4] for f in filas)
+    for n, grupo in enumerate(paginas, start=1):
+        y = cabecera(n, len(paginas))
+        if n == 1:
+            t(23, y, desde[:5]); t(58, y, "SALDO INICIAL"); d(583, y + 1, clp(inicial)); y += 10
+        for dia, desc, suc, doc, cargo, abono, saldo in grupo:
+            partes = desc.split("|")
+            t(23, y, dia); t(58, y, partes[0]); t(232, y, suc)
+            if doc:
+                t(300, y, doc)
+            if cargo:
+                d(411, y, clp(cargo))
+            if abono:
+                d(507, y, clp(abono))
+            if saldo is not None:
+                d(583, y + 1, clp(saldo))
+            if len(partes) > 1:
+                y += 10; t(58, y, partes[1])
+            y += 10
+        if n == len(paginas):
+            t(23, y, hasta[:5]); t(58, y, "SALDO FINAL"); d(583, y + 1, clp(final)); y += 15
+            t(20, y, "RETENCION A 1 DIA   RETENCION A MAS DE 1 DIA   SALDO DISPONIBLE A LA FECHA")
+            t(20, y + 10, f"0 0 {clp(final)}")
+        t(20, 760, "Infórmese sobre la garantía estatal de los depósitos en su banco o en www.cmfchile.cl")
+        c.showPage()
+    c.save()
+    return salida.getvalue()
+
+
+class EstadoCuentaBancoChileTests(Base):
+    FILAS = [("20/12", "TRASPASO DE:Cliente Uno Spa", "INTERNET", "", 0, 119000, None),
+             ("20/12", "PAGO PROVEEDOR SEMILLAS|DEL SUR LTDA", "INTERNET", "", 59500, 0, 1059500),
+             ("29/12", "CHEQUE PAGADO POR CAJA", "OF. CENTRAL", "0004512", 30000, 0, 1029500),
+             ("31/12", "COMISION MANTENCION", "OF. CENTRAL", "", 5000, 0, 1024500),
+             ("05/01", "DEPOSITO EN EFECTIVO", "OF. HUECHURABA", "04303963", 0, 200000, 1224500),
+             ("10/01", "PAGO EN LINEA TESORERIA GRAL REPUBLICA", "INTERNET", "", 80000, 0, 1144500)]
+
+    def subir(self, contenido, nombre="CartolaEmitida_7.pdf", **extra):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        return self.client.post(reverse("banco_importar"), {"archivos": [SimpleUploadedFile(nombre, contenido)], **extra})
+
+    def test_lee_anio_paginas_cargos_descripcion_en_dos_lineas_y_saldos(self):
+        from .banco import leer
+        d = leer(pdf_estado_cuenta_chile(self.FILAS, 1000000), "CartolaEmitida_7.pdf")
+        self.assertEqual((d["banco"], d["cuenta"], d["titular"], d["formato"], d["saldo_inicial"], d["saldo_final"],
+                          d["totales_ok"]),
+                         ("Banco de Chile", "1234567890", "VERDE VERTICAL SpA", "bancochile-cartola", 1000000, 1144500, True))
+        self.assertEqual([(m["fecha"], m["monto"], m["saldo"]) for m in d["movimientos"]], [
+            (date(2025, 12, 20), 119000, 1119000), (date(2025, 12, 20), -59500, 1059500),
+            (date(2025, 12, 29), -30000, 1029500), (date(2025, 12, 31), -5000, 1024500),
+            (date(2026, 1, 5), 200000, 1224500), (date(2026, 1, 10), -80000, 1144500)])
+        m = d["movimientos"]
+        self.assertEqual((m[1]["descripcion"], m[2]["documento"], m[2]["sucursal"]),
+                         ("PAGO PROVEEDOR SEMILLAS DEL SUR LTDA", "4512", "OF. CENTRAL"))
+
+    def test_importa_sin_duplicar_y_avisa_si_no_cuadra(self):
+        from .models import MovimientoBancario
+        r = self.subir(pdf_estado_cuenta_chile(self.FILAS, 1000000))
+        self.assertContains(r, "6 movimientos nuevos")
+        self.assertContains(r, "cuadran de principio a fin")
+        self.assertContains(self.subir(pdf_estado_cuenta_chile(self.FILAS, 1000000)), "6 ya estaban")
+        self.assertEqual(MovimientoBancario.objects.count(), 6)
+        MovimientoBancario.objects.all().delete()
+        r = self.subir(pdf_estado_cuenta_chile(self.FILAS, 1000000, saldo_final=999))
+        self.assertContains(r, "no cuadra")
+
+    def test_avisa_si_la_cartola_es_de_otra_sociedad(self):
+        otra = pdf_estado_cuenta_chile(self.FILAS, 1000000, titular="INVERSIONES INVENTADAS SpA")
+        self.assertContains(self.subir(otra), "no de")
+        self.assertContains(self.subir(otra, otro_rut="on"), "6 movimientos nuevos")

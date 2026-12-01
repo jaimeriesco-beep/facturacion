@@ -269,12 +269,15 @@ def leer_pdf(contenido):
         raise ErrorCartola("El PDF no tiene texto (parece escaneado). Descarga la cartola en Excel o en el PDF del banco.")
     if re.search(r"Consulta de movimientos", texto, re.I):
         return _leer_pdf_ultimos(pdf, texto)
+    if re.search(r"Estado de Cuenta", texto, re.I) and re.search(r"DETALLE DE TRANSACCION", texto, re.I):
+        return _leer_pdf_banco_chile_cartola(pdf, texto)
     if re.search(r"Banco de Chile", texto, re.I) and re.search(r"Movimientos al", texto, re.I):
         return _leer_pdf_banco_chile(pdf, texto)
     buscar = lambda patron: (re.search(patron, texto, re.I | re.M) or [None, ""])[1]  # noqa: E731
     inicial, final = buscar(r"Saldo inicial:\s*\$\s*([\d.]+)"), buscar(r"Saldo final:\s*\$\s*([\d.]+)")
     if not inicial or "FECHA" not in texto.upper():
-        raise ErrorCartola("Este PDF no tiene el formato de cartola que la app reconoce (Santander). "
+        raise ErrorCartola("Este PDF no tiene un formato de cartola que la app reconozca. Se leen: Banco de Chile "
+                           "(estado de cuenta y «Movimientos») y Santander (cartola histórica y últimos movimientos). "
                            "Descarga la cartola en Excel o TXT, o mándame un ejemplo para agregar el formato.")
     datos = {"titular": (buscar(r"Empresa:\s*(.+?)\s*(?:RUT empresa|$)") or "").strip(),
              "rut": "", "cuenta": "", "banco": "Banco Santander", "movimientos": [], "formato": "santander-pdf",
@@ -445,6 +448,131 @@ def _leer_pdf_ultimos(pdf, texto):
         vistos[clave] = vistos.get(clave, 0) + 1
         m["huella"] = hashlib.sha256(repr(clave + (vistos[clave],)).encode()).hexdigest()
         datos["movimientos"].append(m)
+    return datos
+
+
+def _leer_pdf_banco_chile_cartola(pdf, texto):
+    """«Estado de Cuenta» (cartola emitida) en PDF del Banco de Chile.
+
+    Columnas: FECHA (DIA/MES, sin año), DETALLE DE TRANSACCION, SUCURSAL, N° DOCTO, MONTO CHEQUES
+    O CARGOS, MONTO DEPOSITOS O ABONOS y SALDO (solo al cierre de algunos movimientos). Empieza con
+    «SALDO INICIAL» y termina con «SALDO FINAL»; el año sale del período DESDE / HASTA. Los saldos
+    se recalculan desde el inicial y se comparan con los que imprime el banco.
+    """
+    buscar = lambda patron: (re.search(patron, texto, re.I | re.M) or [None, ""])[1]  # noqa: E731
+    hasta = _fecha(buscar(r"HASTA\s*:\s*(\d{2}/\d{2}/\d{4})"))
+    if not hasta:
+        raise ErrorCartola("No encontré el período (DESDE / HASTA) de la cartola del Banco de Chile.")
+    datos = {"titular": "", "rut": "", "cuenta": "", "banco": "Banco de Chile", "movimientos": [],
+             "formato": "bancochile-cartola", "saldo_inicial": None, "saldo_final": None}
+    if m := re.search(r"SR\(A\)\(ES\)\s*\n\s*(.+)", texto):
+        datos["titular"] = m.group(1).strip()[:100]
+    if c := buscar(r"N° DE CUENTA\s*:\s*([\d-]{6,})"):
+        datos["cuenta"] = c.replace("-", "").lstrip("0") or c
+    if r := re.search(r"\bRUT\b[^\d\n]{0,10}([\d.]{7,11})-([\dkK])", texto, re.I):
+        datos["rut"] = f"{int(r.group(1).replace('.', ''))}-{r.group(2).upper()}"
+
+    def con_anio(dia_mes):
+        dia, mes = (int(n) for n in dia_mes.split("/"))
+        anio = hasta.year - 1 if (mes, dia) > (hasta.month, hasta.day) else hasta.year
+        try:
+            return date(anio, mes, dia)
+        except ValueError:
+            return None
+
+    filas = []
+    for pagina in pdf.pages:
+        palabras = pagina.extract_words()
+        enc = next((w for i, w in enumerate(palabras) if w["text"] == "DETALLE" and i + 2 < len(palabras)
+                    and palabras[i + 2]["text"].startswith("TRANSAC")), None)
+        if enc is None:
+            continue
+        cab = [w for w in palabras if enc["top"] - 3 < w["top"] < enc["top"] + 14]
+        montos_x = sorted((w for w in cab if w["text"] == "MONTO"), key=lambda w: w["x0"])
+        saldo_enc = next((w for w in cab if w["text"] == "SALDO"), None)
+        suc_enc = next((w for w in cab if w["text"] == "SUCURSAL"), None)
+        doc_enc = next((w for w in cab if w["text"] == "N°"), None)
+        if len(montos_x) < 2 or saldo_enc is None:
+            continue
+        x_cargos, x_abonos = montos_x[0]["x0"], montos_x[1]["x0"]
+        corte_cargo = x_abonos - 4                      # el monto termina antes de la columna de abonos
+        corte_abono = (montos_x[1]["x1"] + saldo_enc["x0"]) / 2 + 20
+        x_suc = (suc_enc["x0"] if suc_enc else 240) - 12
+        x_doc = (doc_enc["x0"] if doc_enc else x_cargos - 50) - 6
+        sub = next((w for w in palabras if w["text"] == "DIA/MES"), None)
+        inicio = (sub["top"] if sub else enc["top"]) + 6
+        fin = min([w["top"] for w in palabras if w["top"] > inicio and w["text"] in ("RETENCION", "Infórmese")]
+                  + [pagina.height])
+        cuerpo = sorted((w for w in palabras if inicio < w["top"] < fin - 1), key=lambda w: (w["top"], w["x0"]))
+        lineas = []
+        for w in cuerpo:
+            if lineas and abs(lineas[-1][0] - w["top"]) < 3:
+                lineas[-1][1].append(w)
+            else:
+                lineas.append([w["top"], [w]])
+        for _, ws in lineas:
+            ws.sort(key=lambda w: w["x0"])
+            primera = ws[0]
+            es_fecha = re.fullmatch(r"\d{2}/\d{2}", primera["text"]) and primera["x0"] < x_suc / 3
+            fila = {"desc": [], "suc": [], "doc": [], "cargo": 0, "abono": 0, "saldo": None}
+            for w in ws[1:] if es_fecha else ws:
+                t, x0, x1 = w["text"], w["x0"], w["x1"]
+                if _RE_MONTO.match(t) and x1 > x_cargos:
+                    if x1 <= corte_cargo:
+                        fila["cargo"] = _monto(t)
+                    elif x1 <= corte_abono:
+                        fila["abono"] = _monto(t)
+                    else:
+                        fila["saldo"] = _monto(t)
+                elif x0 < x_suc:
+                    fila["desc"].append(t)
+                elif x0 < x_doc:
+                    fila["suc"].append(t)
+                elif x0 < x_cargos - 3:
+                    fila["doc"].append(t)
+            texto_desc = " ".join(fila["desc"])
+            if es_fecha:
+                if re.match(r"SALDO\s+INICIAL", texto_desc, re.I):
+                    if datos["saldo_inicial"] is None:
+                        datos["saldo_inicial"] = fila["saldo"] or 0
+                    continue
+                if re.match(r"SALDO\s+FINAL", texto_desc, re.I):
+                    datos["saldo_final"] = fila["saldo"]
+                    continue
+                if re.match(r"SALDO\b", texto_desc, re.I):
+                    continue                            # saldos de traspaso entre páginas
+                fila["fecha"] = con_anio(primera["text"])
+                if fila["fecha"]:
+                    filas.append(fila)
+            elif filas:                                  # la descripción o los montos siguen abajo
+                previa = filas[-1]
+                previa["desc"] += fila["desc"]
+                previa["suc"] += fila["suc"]
+                previa["doc"] += fila["doc"]
+                for campo in ("cargo", "abono"):
+                    previa[campo] = previa[campo] or fila[campo]
+                if fila["saldo"] is not None:
+                    previa["saldo"] = fila["saldo"]
+    filas = [f for f in filas if f["cargo"] or f["abono"]]
+    if not filas:
+        raise ErrorCartola("La cartola no tiene movimientos.")
+    saldo = datos["saldo_inicial"] if datos["saldo_inicial"] is not None else None
+    impresos_ok, vistos = True, {}
+    for orden, f in enumerate(filas, start=1):
+        monto = f["abono"] - f["cargo"]
+        if saldo is not None:
+            saldo += monto
+            if f["saldo"] is not None and f["saldo"] != saldo:
+                impresos_ok = False
+        m = {"fecha": f["fecha"], "monto": monto, "orden": orden,
+             "saldo": saldo if saldo is not None else f["saldo"],
+             "descripcion": " ".join(f["desc"])[:200] or "(sin descripción)",
+             "documento": " ".join(f["doc"]).lstrip("0")[:30], "sucursal": " ".join(f["suc"])[:40]}
+        clave = (m["fecha"], m["descripcion"].lower(), m["monto"], m["documento"])
+        vistos[clave] = vistos.get(clave, 0) + 1
+        m["huella"] = hashlib.sha256(repr(clave + (vistos[clave],)).encode()).hexdigest()
+        datos["movimientos"].append(m)
+    datos["totales_ok"] = impresos_ok
     return datos
 
 
@@ -624,12 +752,28 @@ def texto_regla(descripcion):
     return texto[:60]
 
 
+_FORMAS_SOCIETARIAS = {"spa", "sa", "ltda", "limitada", "eirl", "sociedad", "s", "a", "y", "cia", "de", "la", "el"}
+
+
+def _mismo_titular(titular, sociedad):
+    def palabras(texto):
+        return {p for p in re.findall(r"[a-z0-9]+", _clave(texto)) if p not in _FORMAS_SOCIETARIAS}
+    a, b = palabras(titular), palabras(sociedad.razon_social) | palabras(str(sociedad))
+    return bool(a) and (a <= b or b <= a or len(a & b) >= max(2, len(a) - 1))
+
+
 @transaction.atomic
 def importar(sociedad, contenido, nombre="", cuenta=None, aceptar_otro_rut=False):
     datos = leer(contenido, nombre)
     if datos["rut"] and sociedad.rut and datos["rut"] != sociedad.rut and not aceptar_otro_rut:
         raise ErrorCartola(f"La cartola es de {datos['titular'] or 'otro titular'} (RUT {datos['rut']}), "
                            f"no de {sociedad} (RUT {sociedad.rut}). Revisa la sociedad elegida.")
+    if (not datos["rut"] and datos.get("titular") and not aceptar_otro_rut and cuenta is None
+            and not sociedad.cuentas.filter(numero=datos["cuenta"]).exists()
+            and not _mismo_titular(datos["titular"], sociedad)):
+        # Sin RUT en la cartola (p. ej. el estado de cuenta en PDF del Banco de Chile) se compara el nombre.
+        raise ErrorCartola(f"La cartola es de {datos['titular']}, no de {sociedad}. Revisa la sociedad elegida; "
+                           f"si es correcta, marca «Importar aunque la cartola sea de otro titular».")
     if cuenta is None:
         if not datos["cuenta"]:
             raise ErrorCartola("La cartola no indica el número de cuenta: elige la cuenta antes de importar.")
@@ -671,9 +815,11 @@ def importar(sociedad, contenido, nombre="", cuenta=None, aceptar_otro_rut=False
     # Los saldos de la cartola deben encadenarse: si no, faltan movimientos en el archivo.
     descuadres, saldo = 0, None
     for m in sorted(datos["movimientos"], key=lambda x: (x["fecha"], x["orden"])):
+        if saldo is not None:
+            saldo += m["monto"]          # también los movimientos sin saldo impreso
         if m["saldo"] is None:
             continue
-        if saldo is not None and saldo + m["monto"] != m["saldo"]:
+        if saldo is not None and saldo != m["saldo"]:
             descuadres += 1
         saldo = m["saldo"]
     if datos.get("totales_ok") is False:

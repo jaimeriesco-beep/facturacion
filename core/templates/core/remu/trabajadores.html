@@ -1,0 +1,33 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}Trabajadores{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Trabajadores</h1>
+  <div class="acciones"><a class="boton primario" href="{% url 'remu_trabajador_nuevo' %}">Nuevo trabajador</a></div></div>
+<div class="tarjetas">
+  <div class="tarjeta"><div class="rotulo">Con contrato vigente</div><div class="valor">{{ n_activos }}</div></div>
+  <div class="tarjeta"><div class="rotulo">Suma de sueldos base</div><div class="valor">{{ masa|clp }}</div><div class="nota">Sin gratificación ni aportes del empleador</div></div>
+</div>
+<form class="filtros" method="get">
+  <select name="estado" onchange="this.form.submit()" aria-label="Estado">
+    <option value="activos" {% if estado == 'activos' %}selected{% endif %}>Con contrato vigente</option>
+    <option value="finiquitados" {% if estado == 'finiquitados' %}selected{% endif %}>Finiquitados</option>
+    <option value="todos" {% if estado == 'todos' %}selected{% endif %}>Todos</option>
+  </select>
+  <input type="search" name="q" value="{{ q }}" placeholder="Nombre, RUT o cargo" aria-label="Buscar"><button type="submit">Buscar</button>
+</form>
+<div class="panel tabla-panel">
+  {% if trabajadores %}
+  <table><thead><tr><th>Trabajador</th><th>RUT</th><th>Cargo</th><th>Contrato</th><th>Previsión</th><th class="num">Sueldo base</th></tr></thead><tbody>
+  {% for t in trabajadores %}<tr>
+    <td data-rotulo="Trabajador"><a href="{% url 'remu_trabajador' t.pk %}">{{ t.nombre }}</a>{% if not t.activo %} <span class="suave">· finiquitado el {{ t.fecha_finiquito|date:"d/m/Y" }}</span>{% endif %}</td>
+    <td data-rotulo="RUT">{{ t.rut|rut }}</td>
+    <td data-rotulo="Cargo">{{ t.cargo }}{% if t.area %}<div class="suave">{{ t.area }}</div>{% endif %}</td>
+    <td data-rotulo="Contrato">{{ t.get_tipo_contrato_display }}<div class="suave">desde {{ t.fecha_ingreso|date:"d/m/Y" }}</div></td>
+    <td data-rotulo="Previsión">{{ t.nombre_afp }} · {{ t.nombre_salud }}</td>
+    <td class="num" data-rotulo="Sueldo base">{{ t.sueldo_base|clp }}</td>
+  </tr>{% endfor %}
+  </tbody></table>
+  {% else %}<div class="vacio">{% if q %}Ningún trabajador coincide.{% else %}Aún no hay trabajadores. <a href="{% url 'remu_trabajador_nuevo' %}">Ingresa el primero</a>.{% endif %}</div>{% endif %}
+</div>
+{% endblock %}

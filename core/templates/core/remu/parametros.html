@@ -1,0 +1,38 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}Indicadores de remuneraciones{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Indicadores y empresa</h1></div>
+<form method="get" class="filtros"><label for="per">Mes</label><input id="per" type="month" name="periodo" value="{{ periodo }}" onchange="this.form.submit()">
+  {% if meses %}<span class="suave">Registrados: {% for m in meses %}<a href="?periodo={{ m }}">{{ m }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</span>{% endif %}</form>
+{% if not par.revisado %}<div class="aviso">Estos valores se copiaron del mes anterior. Compáralos con los <a href="https://www.previred.com/" target="_blank" rel="noopener">indicadores previsionales de Previred</a> de {{ periodo_texto }} y marca «Revisado».</div>{% endif %}
+<div class="dos">
+  <form method="post" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="parametros"><input type="hidden" name="periodo" value="{{ periodo }}">
+    <h2>Indicadores de {{ periodo_texto }}</h2>
+    <p class="ayuda">Son los mismos para todas las sociedades. Se usan la UF del último día del mes (topes y planes de isapre) y la UTM del mes (impuesto único). Al guardar se recalculan las liquidaciones abiertas de ese mes.</p>
+    {{ form.non_field_errors }}
+    {% for titulo, campos in form.grupos %}
+      {% if titulo %}<h3>{{ titulo }}</h3>{% endif %}
+      <div class="campos">{% for campo in campos %}{% include "core/_campo.html" %}{% endfor %}</div>
+    {% endfor %}
+    <div class="acciones" style="margin-top:14px"><button class="primario" type="submit">Guardar</button></div>
+  </form>
+  <div>
+    <form method="post" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="empresa"><input type="hidden" name="periodo" value="{{ periodo }}">
+      <h2>{{ request.sociedad }}</h2>
+      <p class="ayuda">Datos de esta sociedad para las cotizaciones.</p>
+      {% include "core/_campos.html" with form=empresa %}
+      <div class="acciones" style="margin-top:14px"><button class="primario" type="submit">Guardar</button></div>
+    </form>
+    <div class="panel">
+      <h2>Topes de {{ periodo_texto }}</h2>
+      <dl class="datos">
+        <dt>AFP, salud y accidentes</dt><dd>{{ par.tope_afp|clp }}</dd>
+        <dt>Seguro de cesantía</dt><dd>{{ par.tope_afc|clp }}</dd>
+        <dt>Gratificación (art. 50)</dt><dd>{{ par.tope_gratificacion|clp }} al mes</dd>
+      </dl>
+      <p class="ayuda">El impuesto único usa la tabla mensual del SII expresada en UTM (exento hasta 13,5 UTM).</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

@@ -16,7 +16,7 @@ from . import compras as rcv
 from . import honorarios as bhe
 from .paginas import paginar, volver_seguro
 from .forms import Fecha, FormBase
-from .models import (BOLETA_HONORARIOS, CONTRIBUCIONES, F22, F29, IMPUESTOS, OTRO_IMPUESTO, PATENTE, PERMISO,
+from .models import (REMUNERACIONES, BOLETA_HONORARIOS, CONTRIBUCIONES, F22, F29, IMPUESTOS, OTRO_IMPUESTO, PATENTE, PERMISO,
                      SOBRETASA, tasa_retencion, TIPOS_COMPRA, CategoriaGasto, Compra, Pago, PagoCompra, Proveedor,
                      categorias_de, hoy)
 from .impuestos import CUOTAS_CONTRIBUCIONES
@@ -64,11 +64,13 @@ def compras(request):
     if g.get("tipo") == "nc":
         qs = qs.filter(tipo__in=(60, 61))
     elif g.get("tipo") == "facturas":
-        qs = qs.exclude(tipo__in=(60, 61, BOLETA_HONORARIOS) + IMPUESTOS)
+        qs = qs.exclude(tipo__in=(60, 61, BOLETA_HONORARIOS) + IMPUESTOS + REMUNERACIONES)
     elif g.get("tipo") == "honorarios":
         qs = qs.filter(tipo=BOLETA_HONORARIOS)
     elif g.get("tipo") == "impuestos":
         qs = qs.filter(tipo__in=IMPUESTOS)
+    elif g.get("tipo") == "remuneraciones":
+        qs = qs.filter(tipo__in=REMUNERACIONES)
     filas = list(qs)
     if g.get("conciliacion") == "conciliada":
         filas = [c for c in filas if c.estado_conciliacion == "conciliada"]

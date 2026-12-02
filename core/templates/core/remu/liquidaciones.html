@@ -1,0 +1,42 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}Liquidaciones de sueldo{% endblock %}
+{% block contenido %}
+<div class="titulo"><h1>Liquidaciones de sueldo</h1>
+  <div class="acciones"><a class="boton" href="{% url 'remu_trabajadores' %}">Trabajadores</a><a class="boton" href="{% url 'remu_parametros' %}">Indicadores</a></div></div>
+<div class="dos">
+  <form method="post" class="panel">{% csrf_token %}
+    <h2>Calcular un mes</h2>
+    <p class="ayuda">Crea la liquidación de cada trabajador con contrato vigente ese mes, con sus datos actuales y sus haberes y descuentos fijos. Después puedes ajustar días, licencias, horas extra y bonos de cada uno.</p>
+    <div class="campos">
+      <div class="campo"><label for="periodo">Mes de las remuneraciones</label><input id="periodo" type="month" name="periodo" value="{{ sugerido }}" required></div>
+      <div class="campo"><label for="fecha_pago">Fecha de pago</label><input id="fecha_pago" type="date" name="fecha_pago"><div class="ayuda">Vacío: último día del mes.</div></div>
+    </div>
+    <div class="acciones" style="margin-top:12px"><button class="primario" type="submit"{% if not n_trabajadores %} disabled{% endif %}>Calcular</button></div>
+    {% if not n_trabajadores %}<p class="ayuda">Primero <a href="{% url 'remu_trabajador_nuevo' %}">ingresa a los trabajadores</a>.</p>{% endif %}
+  </form>
+  <div class="panel">
+    <h2>Cómo funciona</h2>
+    <ol class="pasos">
+      <li>Revisa los <a href="{% url 'remu_parametros' %}">indicadores del mes</a> (UF, UTM y tasas que publica Previred).</li>
+      <li>Calcula el mes y ajusta cada liquidación (licencias, horas extra, bonos, anticipos).</li>
+      <li>Descarga el archivo de Previred y el Libro de Remuneraciones para la Dirección del Trabajo, y envía las liquidaciones por correo.</li>
+      <li>Cierra el mes: los sueldos y el pago de Previred quedan en Compras para pagarlos y conciliarlos con el banco, y el impuesto único pasa al F29.</li>
+    </ol>
+  </div>
+</div>
+<div class="panel tabla-panel">
+  <h2>Meses</h2>
+  {% if procesos %}
+  <table><thead><tr><th>Mes</th><th class="num">Trabajadores</th><th class="num">Total líquido</th><th class="num">Costo empresa</th><th>Estado</th></tr></thead><tbody>
+  {% for p in procesos %}<tr>
+    <td data-rotulo="Mes"><a href="{% url 'remu_proceso' p.periodo %}">{{ p.periodo_texto|capfirst }}</a></td>
+    <td class="num" data-rotulo="Trabajadores">{{ p.n }}</td>
+    <td class="num" data-rotulo="Total líquido">{{ p.liquido|default:0|clp }}</td>
+    <td class="num" data-rotulo="Costo empresa">{{ p.costo|default:0|clp }}</td>
+    <td data-rotulo="Estado">{% if p.cerrado %}<span class="conc conc-ok">Cerrado</span>{% else %}<span class="conc conc-no">Abierto</span>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="vacio">Aún no hay meses calculados.</p>{% endif %}
+</div>
+{% endblock %}

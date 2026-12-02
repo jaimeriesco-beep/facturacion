@@ -1,0 +1,60 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}{{ t.nombre }}{% endblock %}
+{% block contenido %}
+<p class="miga"><a href="{% url 'remu_trabajadores' %}">← Trabajadores</a></p>
+<div class="titulo"><h1>{{ t.nombre }}</h1>
+  <div class="acciones"><a class="boton" href="{% url 'remu_trabajador_editar' t.pk %}">Editar ficha</a></div></div>
+<p class="suave" style="margin-top:-6px">{{ t.rut|rut }} · {{ t.cargo }}{% if t.area %} · {{ t.area }}{% endif %}{% if not t.activo %} · <strong>finiquitado el {{ t.fecha_finiquito|date:"d/m/Y" }}</strong> ({{ t.get_causal_termino_display }}){% endif %}</p>
+
+<div class="dos">
+  <div class="panel">
+    <h2>Contrato y remuneración</h2>
+    <dl class="datos">
+      <dt>Ingreso</dt><dd>{{ t.fecha_ingreso|date:"d/m/Y" }}</dd>
+      <dt>Contrato</dt><dd>{{ t.get_tipo_contrato_display }}{% if t.fecha_termino_contrato %} hasta {{ t.fecha_termino_contrato|date:"d/m/Y" }}{% endif %}</dd>
+      <dt>Jornada</dt><dd>{{ t.horas_semanales|floatformat:"-1" }} horas semanales{% if t.jornada_parcial %} (parcial){% endif %}</dd>
+      <dt>Sueldo base</dt><dd>{{ t.sueldo_base|clp }}</dd>
+      <dt>Gratificación</dt><dd>{% if t.gratificacion == 'art50' %}Art. 50 (25 % con tope){% else %}Sin gratificación mensual{% endif %}</dd>
+      <dt>Colación / movilización</dt><dd>{{ t.colacion|clp }} / {{ t.movilizacion|clp }}</dd>
+      <dt>Lugar de trabajo</dt><dd>{{ comuna_servicios }} ({{ t.get_region_servicios_display }})</dd>
+    </dl>
+  </div>
+  <div class="panel">
+    <h2>Previsión y pago</h2>
+    <dl class="datos">
+      <dt>AFP</dt><dd>{{ t.nombre_afp }}{% if t.pensionado %} · pensionado{% endif %}</dd>
+      <dt>Salud</dt><dd>{{ t.nombre_salud }}{% if t.es_isapre and t.isapre_plan %} · plan {{ t.isapre_plan|floatformat:"-3" }} {% if t.isapre_plan_en_uf %}UF{% else %}pesos{% endif %}{% endif %}</dd>
+      <dt>Cargas familiares</dt><dd>{{ t.cargas }}{% if t.tramo_asignacion %} · tramo {{ t.tramo_asignacion }}{% endif %}</dd>
+      <dt>Cuenta</dt><dd>{% if t.numero_cuenta %}{{ t.banco }} · {{ t.get_tipo_cuenta_display }} {{ t.numero_cuenta }}{% else %}<span class="suave">Sin datos</span>{% endif %}</dd>
+      <dt>Correo</dt><dd>{{ t.email|default:"—" }}</dd>
+      <dt>Teléfono</dt><dd>{{ t.telefono|default:"—" }}</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="panel">
+  <h2>Haberes y descuentos de todos los meses</h2>
+  <p class="ayuda">Bonos fijos, préstamos en cuotas o descuentos autorizados. Se agregan solos a cada liquidación nueva (hasta el mes que indiques).</p>
+  {% if items %}
+  <table><thead><tr><th>Concepto</th><th>Tipo</th><th class="num">Monto</th><th>Hasta</th><th></th></tr></thead><tbody>
+  {% for i in items %}<tr><td data-rotulo="Concepto">{{ i.nombre }}</td><td data-rotulo="Tipo">{{ nombres_item|get:i.tipo }}</td><td class="num" data-rotulo="Monto">{{ i.monto|clp }}</td><td data-rotulo="Hasta">{{ i.hasta|default:"Indefinido" }}</td>
+    <td class="num"><form method="post">{% csrf_token %}<button class="chico" name="borrar_item" value="{{ i.pk }}">Quitar</button></form></td></tr>{% endfor %}
+  </tbody></table>
+  {% endif %}
+  <form method="post" class="fila-form">{% csrf_token %}
+    <div class="campos">{% for campo in form %}{% include "core/_campo.html" %}{% endfor %}</div>
+    <div class="acciones"><button type="submit">Agregar</button></div>
+  </form>
+</div>
+
+<div class="panel tabla-panel">
+  <h2>Liquidaciones</h2>
+  {% if liquidaciones %}
+  <table><thead><tr><th>Mes</th><th class="num">Días</th><th class="num">Imponible</th><th class="num">Líquido</th><th></th></tr></thead><tbody>
+  {% for l in liquidaciones %}<tr><td data-rotulo="Mes"><a href="{% url 'remu_liquidacion' l.pk %}">{{ l.proceso.periodo_texto|capfirst }}</a></td><td class="num" data-rotulo="Días">{{ l.dias_trabajados|floatformat:"-1" }}</td><td class="num" data-rotulo="Imponible">{{ l.imponible|clp }}</td><td class="num" data-rotulo="Líquido">{{ l.liquido|clp }}</td>
+    <td class="num"><a href="{% url 'remu_liquidacion_pdf' l.pk %}">PDF</a></td></tr>{% endfor %}
+  </tbody></table>
+  {% else %}<p class="vacio">Aún no tiene liquidaciones.</p>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,62 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}Remuneraciones {{ p.periodo_texto }}{% endblock %}
+{% block contenido %}
+<p class="miga"><a href="{% url 'remu_liquidaciones' %}">← Liquidaciones de sueldo</a></p>
+<div class="titulo"><h1>Remuneraciones de {{ p.periodo_texto }}</h1>
+  <div class="acciones">{% if p.cerrado %}<span class="conc conc-ok">Cerrado</span>{% else %}<span class="conc conc-no">Abierto</span>{% endif %}</div></div>
+
+{% if par and not par.revisado %}<div class="aviso">Los indicadores de {{ p.periodo_texto }} se copiaron del mes anterior. <a href="{% url 'remu_parametros' %}?periodo={{ p.periodo }}">Revísalos contra Previred</a> antes de pagar (UF, UTM y tasas de las AFP).</div>{% endif %}
+{% if faltan and not p.cerrado %}<div class="aviso">Hay trabajadores con contrato este mes que no están en el cálculo: {% for t in faltan %}{{ t.nombre }}{% if not forloop.last %}, {% endif %}{% endfor %}. Pulsa «Recalcular» para agregarlos.</div>{% endif %}
+{% for l, a in avisos %}<div class="aviso">{{ l.trabajador.nombre }}: {{ a }}</div>{% endfor %}
+
+<div class="tarjetas">
+  <div class="tarjeta"><div class="rotulo">Total líquido a pagar</div><div class="valor">{{ tot.liquido|clp }}</div><div class="nota">{{ tot.n }} trabajador{{ tot.n|pluralize:"es" }} · pago el {{ p.fecha_pago|date:"d/m/Y" }}</div></div>
+  <div class="tarjeta"><div class="rotulo">Previred</div><div class="valor">{{ tot.previred|clp }}</div><div class="nota">Cotizaciones del trabajador y del empleador{% if tot.asignacion %}, menos asignación familiar{% endif %}</div></div>
+  <div class="tarjeta"><div class="rotulo">Impuesto único (F29)</div><div class="valor">{{ tot.impuesto|clp }}</div></div>
+  <div class="tarjeta"><div class="rotulo">Costo empresa</div><div class="valor">{{ tot.costo_empresa|clp }}</div><div class="nota">Haberes + aportes del empleador {{ tot.aportes|clp }}</div></div>
+</div>
+
+<div class="panel tabla-panel">
+  <table class="tabla-remu"><thead><tr><th>Trabajador</th><th class="num">Días</th><th class="num">Imponible</th><th class="num">No imponible</th><th class="num">Descuentos</th><th class="num">Líquido</th><th class="num">Costo empresa</th><th></th></tr></thead><tbody>
+  {% for l in liquidaciones %}<tr>
+    <td data-rotulo="Trabajador"><a href="{% url 'remu_liquidacion' l.pk %}">{{ l.trabajador.nombre }}</a><div class="suave">{{ l.trabajador.cargo }}</div></td>
+    <td class="num" data-rotulo="Días">{{ l.dias_trabajados|floatformat:"-1" }}{% if l.dias_licencia %}<div class="suave">{{ l.dias_licencia|floatformat:"-1" }} lic.</div>{% endif %}</td>
+    <td class="num" data-rotulo="Imponible">{{ l.imponible|clp }}</td>
+    <td class="num" data-rotulo="No imponible">{{ l.no_imponible|clp }}</td>
+    <td class="num" data-rotulo="Descuentos">{{ l.total_descuentos|clp }}</td>
+    <td class="num" data-rotulo="Líquido"><strong>{{ l.liquido|clp }}</strong></td>
+    <td class="num" data-rotulo="Costo empresa">{{ l.costo_empresa|clp }}</td>
+    <td class="num"><a href="{% url 'remu_liquidacion_pdf' l.pk %}" title="Descargar PDF">PDF</a>{% if l.enviada_en %}<div class="suave">Enviada</div>{% endif %}</td>
+  </tr>{% endfor %}
+  </tbody>
+  <tfoot><tr class="fila-suma"><td><strong>Total</strong></td><td></td><td class="num"><strong>{{ tot.imponible|clp }}</strong></td><td></td><td class="num"><strong>{{ tot.total_descuentos|clp }}</strong></td><td class="num"><strong>{{ tot.liquido|clp }}</strong></td><td class="num"><strong>{{ tot.costo_empresa|clp }}</strong></td><td></td></tr></tfoot>
+  </table>
+</div>
+
+<div class="dos">
+  <div class="panel">
+    <h2>Archivos</h2>
+    <ul class="lista-descargas">
+      <li><a class="boton" href="{% url 'remu_archivo' p.periodo 'previred' %}">Archivo para Previred</a> <span class="ayuda">Previred → Pago de cotizaciones → Cargar archivo (formato largo variable, separado por «;»).</span></li>
+      <li><a class="boton" href="{% url 'remu_archivo' p.periodo 'lre' %}">Libro de Remuneraciones (DT)</a> <span class="ayuda">Mi DT → Libro de Remuneraciones Electrónico → Cargar archivo. Plazo: día 15 del mes siguiente.</span></li>
+      <li><a class="boton" href="{% url 'remu_archivo' p.periodo 'libro' %}">Libro en Excel</a> <a class="boton" href="{% url 'remu_archivo' p.periodo 'pdf' %}">Todas las liquidaciones (PDF)</a></li>
+    </ul>
+  </div>
+  <div class="panel">
+    <h2>Acciones</h2>
+    {% if not p.cerrado %}
+    <form method="post" class="fila-form">{% csrf_token %}<input type="hidden" name="accion" value="fecha_pago">
+      <label for="fp">Fecha de pago</label><input id="fp" type="date" name="fecha_pago" value="{{ p.fecha_pago|date:'Y-m-d' }}"><button type="submit">Guardar</button></form>
+    {% endif %}
+    <form method="post" class="acciones" style="margin-top:10px">{% csrf_token %}
+      {% if not p.cerrado %}<button name="accion" value="recalcular">Recalcular</button>{% endif %}
+      <button name="accion" value="enviar"{% if not correo_configurado %} disabled title="El envío de correos no está configurado"{% endif %}>Enviar liquidaciones por correo</button>
+      {% if p.cerrado %}<button name="accion" value="reabrir">Reabrir el mes</button>
+      {% else %}<button class="primario" name="accion" value="cerrar">Cerrar el mes</button>{% endif %}
+    </form>
+    {% if sin_correo %}<p class="ayuda">Sin correo registrado: {% for t in sin_correo %}<a href="{% url 'remu_trabajador_editar' t.pk %}">{{ t.nombre }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+    <p class="ayuda">{% if p.cerrado %}Cerrado el {{ p.cerrado_en|date:"d/m/Y H:i" }}. Los sueldos y el pago de Previred están en <a href="{% url 'compras' %}?tipo=remuneraciones">Compras</a> para pagarlos y conciliarlos con el banco.{% else %}Al cerrar, los sueldos líquidos y el pago de Previred quedan en Compras para pagarlos y conciliarlos con el banco, y el impuesto único entra al F29 de {{ p.periodo_texto }}.{% endif %}</p>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,73 @@
+{% extends "core/base.html" %}
+{% load formato %}
+{% block titulo %}Liquidación {{ t.nombre }}{% endblock %}
+{% block contenido %}
+<p class="miga"><a href="{% url 'remu_proceso' p.periodo %}">← Remuneraciones de {{ p.periodo_texto }}</a></p>
+<div class="titulo"><h1>{{ t.nombre }}</h1>
+  <div class="acciones">
+    <a class="boton" href="{% url 'remu_liquidacion_pdf' liq.pk %}?ver=1" target="_blank" rel="noopener">Ver PDF</a>
+    <form method="post" style="display:inline">{% csrf_token %}<button name="accion" value="enviar"{% if not correo_configurado or not t.email %} disabled title="{% if not t.email %}El trabajador no tiene correo{% else %}El envío de correos no está configurado{% endif %}"{% endif %}>Enviar por correo</button></form>
+  </div></div>
+<p class="suave" style="margin-top:-6px">{{ p.periodo_texto|capfirst }} · {{ t.cargo }} · {{ t.nombre_afp }} · {{ t.nombre_salud }} · <a href="{% url 'remu_trabajador' t.pk %}">Ficha</a>{% if liq.enviada_en %} · enviada el {{ liq.enviada_en|date:"d/m/Y" }}{% endif %}</p>
+{% if p.cerrado %}<div class="aviso">El mes está cerrado: la liquidación no se puede cambiar. Para corregirla, reabre el mes.</div>{% endif %}
+{% for a in c.avisos %}<div class="aviso">{{ a }}</div>{% endfor %}
+
+<div class="dos">
+  <div class="panel">
+    <h2>Haberes</h2>
+    <table class="totales-liq"><tbody>
+      {% for texto, monto in imponibles %}<tr><td>{{ texto }}</td><td class="num">{{ monto|clp }}</td></tr>{% endfor %}
+      <tr class="sub"><td>Total imponible</td><td class="num">{{ c.imponible|clp }}</td></tr>
+      {% for texto, monto in no_imponibles %}<tr><td>{{ texto }}</td><td class="num">{{ monto|clp }}</td></tr>{% endfor %}
+      <tr class="total"><td>Total haberes</td><td class="num">{{ c.total_haberes|clp }}</td></tr>
+    </tbody></table>
+  </div>
+  <div class="panel">
+    <h2>Descuentos</h2>
+    <table class="totales-liq"><tbody>
+      {% for texto, monto in descuentos %}<tr><td>{{ texto }}</td><td class="num">{{ monto|clp }}</td></tr>{% endfor %}
+      <tr class="total"><td>Total descuentos</td><td class="num">{{ c.total_descuentos|clp }}</td></tr>
+    </tbody></table>
+    <div class="liquido"><span>Alcance líquido</span><strong>{{ c.liquido|clp }}</strong></div>
+  </div>
+</div>
+
+{% if not p.cerrado %}
+<div class="dos">
+  <form method="post" class="panel">{% csrf_token %}<input type="hidden" name="accion" value="dias">
+    <h2>Días y horas</h2>
+    <p class="ayuda">Días con contrato este mes: {{ c.dias_contrato|floatformat:"-1" }}. Los días trabajados se calculan restando licencias y ausencias.</p>
+    {{ form.non_field_errors }}
+    <div class="campos">{% for campo in form %}{% include "core/_campo.html" %}{% endfor %}</div>
+    <div class="acciones" style="margin-top:12px"><button class="primario" type="submit">Recalcular</button></div>
+  </form>
+  <div class="panel">
+    <h2>Bonos y descuentos de este mes</h2>
+    {% if items %}
+    <table><tbody>{% for i in items %}<tr><td>{{ i.nombre }}<div class="suave">{{ nombres_item|get:i.tipo }}{% if i.fijo_id %} · fijo{% endif %}</div></td><td class="num">{{ i.monto|clp }}</td>
+      <td class="num"><form method="post">{% csrf_token %}<input type="hidden" name="accion" value="quitar"><button class="chico" name="item" value="{{ i.pk }}">Quitar</button></form></td></tr>{% endfor %}</tbody></table>
+    {% endif %}
+    <form method="post">{% csrf_token %}<input type="hidden" name="accion" value="item">
+      <div class="campos">{% for campo in item_form %}{% include "core/_campo.html" %}{% endfor %}</div>
+      <div class="acciones" style="margin-top:12px"><button type="submit">Agregar</button></div>
+    </form>
+  </div>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h2>Bases y aportes del empleador</h2>
+  <dl class="datos">
+    <dt>Base de cotización (tope {{ c.tope_afp|clp }})</dt><dd>{{ c.base_prev|clp }}</dd>
+    <dt>Renta tributable</dt><dd>{{ c.tributable|clp }} · UTM {{ c.utm|clp }}</dd>
+    <dt>SIS</dt><dd>{{ c.sis|clp }}</dd>
+    <dt>Compensación por expectativa de vida</dt><dd>{{ c.expectativa_vida|clp }}</dd>
+    <dt>Rentabilidad protegida</dt><dd>{{ c.rentabilidad_protegida|clp }}</dd>
+    <dt>Aporte a la cuenta individual (0,1 %)</dt><dd>{{ c.capitalizacion|clp }}</dd>
+    <dt>Seguro de cesantía empleador ({{ c.tasa_afc_empleador|floatformat:"-2" }} %)</dt><dd>{{ c.afc_empleador|clp }}</dd>
+    <dt>Seguro de accidentes</dt><dd>{{ c.accidentes|clp }}</dd>
+    <dt><strong>Costo empresa</strong></dt><dd><strong>{{ c.costo_empresa|clp }}</strong></dd>
+  </dl>
+  {% if not p.cerrado %}<form method="post" style="margin-top:12px">{% csrf_token %}<button name="accion" value="recalcular">Recalcular con la ficha actual</button> <span class="ayuda">Si cambiaste el sueldo, la AFP u otro dato del trabajador.</span></form>{% endif %}
+</div>
+{% endblock %}

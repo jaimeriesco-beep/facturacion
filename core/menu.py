@@ -38,6 +38,13 @@ GRUPOS = [
         ("banco_reglas", "Reglas automáticas", "Categorizar movimientos solos", ["banco_regla_nueva", "banco_regla"]),
         ("banco_cuentas", "Cuentas bancarias", "Bancos y números de cuenta", []),
     ]),
+    ("remuneraciones", "Remuneraciones", "personas", [
+        ("remu_liquidaciones", "Liquidaciones de sueldo", "Cálculo del mes, Previred y libro",
+         ["remu_proceso", "remu_liquidacion"]),
+        ("remu_trabajadores", "Trabajadores", "Fichas, contratos y previsión",
+         ["remu_trabajador", "remu_trabajador_nuevo", "remu_trabajador_editar"]),
+        ("remu_parametros", "Indicadores y empresa", "UF, UTM, tasas AFP, mutual y caja", []),
+    ]),
     ("marketing", "Marketing", "marketing", [
         ("marketing", "Agradecimientos", "Correo automático a clientes", []),
     ]),

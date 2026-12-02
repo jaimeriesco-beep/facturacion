@@ -40,6 +40,7 @@
     <option value="nc" {% if g.tipo == 'nc' %}selected{% endif %}>Notas de crédito</option>
     <option value="honorarios" {% if g.tipo == 'honorarios' %}selected{% endif %}>Boletas de honorarios</option>
     <option value="impuestos" {% if g.tipo == 'impuestos' %}selected{% endif %}>Impuestos</option>
+    <option value="remuneraciones" {% if g.tipo == 'remuneraciones' %}selected{% endif %}>Sueldos y Previred</option>
   </select>
   <select name="estado" onchange="this.form.submit()" aria-label="Pago">
     <option value="">Pagadas y por pagar</option>

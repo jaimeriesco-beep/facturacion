@@ -22,6 +22,12 @@
         <tr><td>Retención (se paga en el F29)</td><td class="num">-{{ c.retencion|clp }}</td></tr>
         <tr class="total"><td>Líquido a pagar</td><td class="num">{{ c.total|clp }}</td></tr>
       </table>
+      {% elif c.es_remuneracion %}
+      <table class="totales" style="margin-top:12px">
+        <tr><td>Gasto de la empresa</td><td class="num">{{ c.exento|clp }}</td></tr>
+        <tr class="total"><td>Monto a pagar</td><td class="num">{{ c.total|clp }}</td></tr>
+      </table>
+      <p class="ayuda">{% if c.tipo == 9201 %}Sueldo líquido de la liquidación. El gasto incluye el impuesto único (que se paga en el F29) y los descuentos del trabajador; sus cotizaciones están en el pago de Previred.{% else %}Cotizaciones del trabajador y del empleador del mes, menos la asignación familiar. Se paga en Previred hasta el día 13 (pago electrónico).{% endif %} <a href="{% url 'remu_proceso' c.periodo %}">Ver las remuneraciones del mes</a></p>
       {% elif c.es_impuesto %}
       <table class="totales" style="margin-top:12px">
         <tr class="total"><td>Monto a pagar</td><td class="num">{{ c.total|clp }}</td></tr>

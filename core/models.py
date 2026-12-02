@@ -110,6 +110,17 @@ class Sociedad(ConRut):
     inventario_permite_negativo = models.BooleanField(
         "Permitir stock negativo", default=True,
         help_text="Si lo desactivas, no se podrá emitir un documento sin stock suficiente.")
+    # Remuneraciones
+    remu_mutual = models.PositiveSmallIntegerField(
+        "Seguro de accidentes del trabajo", default=0,
+        choices=[(0, "ISL (sin mutual)"), (1, "ACHS"), (2, "Mutual de Seguridad CChC"), (3, "IST")])
+    remu_tasa_accidentes = models.DecimalField(
+        "Tasa de cotización de accidentes (%)", max_digits=4, decimal_places=2, default=Decimal("0.93"),
+        help_text="Básica 0,90 % + adicional según actividad + 0,03 % Ley SANNA.")
+    remu_ccaf = models.PositiveSmallIntegerField(
+        "Caja de compensación", default=0,
+        choices=[(0, "Sin caja de compensación"), (1, "Los Andes"), (2, "La Araucana"), (3, "Los Héroes"),
+                 (4, "18 de Septiembre")])
     ambiente = models.CharField(
         "Ambiente SII", max_length=13, default=CERTIFICACION,
         choices=[(CERTIFICACION, "Certificación (pruebas)"), (PRODUCCION, "Producción (real)")],
@@ -947,7 +958,11 @@ TIPOS_COMPRA = {
     9101: "Formulario 29 (IVA, PPM y retenciones)", 9102: "Contribuciones de bienes raíces",
     9103: "Sobretasa de contribuciones", 9104: "Formulario 22 (renta anual)", 9105: "Patente municipal",
     9106: "Permiso de circulación", 9199: "Otro impuesto o pago fiscal",
+    # Remuneraciones (códigos internos)
+    9201: "Liquidación de sueldo", 9202: "Cotizaciones previsionales (Previred)",
 }
+SUELDO, PREVIRED = 9201, 9202
+REMUNERACIONES = (SUELDO, PREVIRED)
 F29, CONTRIBUCIONES, SOBRETASA, F22, PATENTE, PERMISO, OTRO_IMPUESTO = 9101, 9102, 9103, 9104, 9105, 9106, 9199
 IMPUESTOS = (F29, CONTRIBUCIONES, SOBRETASA, F22, PATENTE, PERMISO, OTRO_IMPUESTO)
 CORTOS_IMPUESTO = {F29: "F29", CONTRIBUCIONES: "Contribuciones", SOBRETASA: "Sobretasa", F22: "F22",
@@ -1030,7 +1045,7 @@ class Compra(models.Model):
                                                name="compra_unica")]
 
     def __str__(self):
-        if self.es_impuesto:
+        if self.es_impuesto or self.es_remuneracion:
             return self.tipo_compra or self.tipo_corto
         return f"{self.tipo_corto} N° {self.folio}"
 
@@ -1046,6 +1061,10 @@ class Compra(models.Model):
             return "Boleta de honorarios"
         if self.tipo in IMPUESTOS:
             return CORTOS_IMPUESTO[self.tipo]
+        if self.tipo == SUELDO:
+            return "Sueldo"
+        if self.tipo == PREVIRED:
+            return "Previred"
         return "Factura exenta" if self.tipo in (32, 34) else "Factura"
 
     @property
@@ -1059,6 +1078,10 @@ class Compra(models.Model):
     @property
     def es_impuesto(self):
         return self.tipo in IMPUESTOS
+
+    @property
+    def es_remuneracion(self):
+        return self.tipo in REMUNERACIONES
 
     @property
     def bruto(self):
@@ -1356,3 +1379,7 @@ class SugerenciaRechazada(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["movimiento", "tipo", "doc_id"], name="rechazo_unico")]
+
+
+from .models_remu import (ItemFijo, ItemLiquidacion, Liquidacion, ParametrosRemuneraciones,  # noqa: E402,F401
+                          ProcesoRemuneraciones, Trabajador)

@@ -1,0 +1,18 @@
+{% extends "core/base.html" %}
+{% block titulo %}{% if t.pk %}Editar {{ t.nombre }}{% else %}Nuevo trabajador{% endif %}{% endblock %}
+{% block contenido %}
+<p class="miga"><a href="{% if t.pk %}{% url 'remu_trabajador' t.pk %}{% else %}{% url 'remu_trabajadores' %}{% endif %}">← {% if t.pk %}{{ t.nombre }}{% else %}Trabajadores{% endif %}</a></p>
+<div class="titulo"><h1>{% if t.pk %}Editar ficha{% else %}Nuevo trabajador{% endif %}</h1></div>
+<form method="post" class="ficha-trabajador">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% for titulo, campos in form.secciones %}
+  <section class="panel">
+    <h2>{{ titulo }}</h2>
+    {% if titulo == "Término del contrato" %}<p class="ayuda">Complétalo solo al terminar la relación laboral. El trabajador deja de aparecer en las liquidaciones de los meses siguientes.</p>{% endif %}
+    <div class="campos">{% for campo in campos %}{% include "core/_campo.html" %}{% endfor %}</div>
+  </section>
+  {% endfor %}
+  <div class="acciones"><button class="primario" type="submit">Guardar</button></div>
+</form>
+<datalist id="comunas-dt">{% for codigo, nombre in comunas %}<option value="{{ codigo }}">{{ nombre }}</option>{% endfor %}</datalist>
+{% endblock %}

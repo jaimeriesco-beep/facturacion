@@ -11,7 +11,7 @@
   <div class="tarjeta"><div class="rotulo">Por pagar</div><div class="valor">{{ por_pagar|clp }}</div><div class="nota">{{ pendientes|length }} pendiente{{ pendientes|length|pluralize }}</div></div>
   <div class="tarjeta"><div class="rotulo">Vencido</div><div class="valor{% if vencido %}{% endif %}">{{ vencido|clp }}</div></div>
   <div class="tarjeta"><div class="rotulo">F29 {{ mes_estimacion }} (estimado)</div><div class="valor">{{ estimacion.total|clp }}</div>
-    <div class="nota">IVA {{ estimacion.iva|clp }} + retenciones {{ estimacion.retenciones|clp }}</div></div>
+    <div class="nota">IVA {{ estimacion.iva|clp }} + retenciones {{ estimacion.retenciones|clp }}{% if estimacion.impuesto_unico %} + impuesto único {{ estimacion.impuesto_unico|clp }}{% endif %}</div></div>
 </div>
 
 <div class="panel tabla-panel">
@@ -60,6 +60,7 @@
           {% if estimacion.remanente %}<tr><td>Remanente de crédito</td><td class="num">{{ estimacion.remanente|clp }}</td></tr>{% endif %}
           <tr><td>IVA a pagar</td><td class="num">{{ estimacion.iva|clp }}</td></tr>
           <tr><td>Retenciones de honorarios</td><td class="num">{{ estimacion.retenciones|clp }}</td></tr>
+          <tr><td>Impuesto único de los sueldos</td><td class="num">{{ estimacion.impuesto_unico|clp }}</td></tr>
           <tr><td><strong>Subtotal</strong></td><td class="num"><strong>{{ estimacion.total|clp }}</strong></td></tr>
         </tbody>
       </table>

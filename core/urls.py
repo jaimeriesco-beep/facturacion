@@ -5,6 +5,7 @@ from . import vistas_banco as vb
 from . import vistas_ventas_sii as vvs
 from . import vistas_compras as vc
 from . import vistas_inventario as vi
+from . import vistas_remu as vr
 
 urlpatterns = [
     path("", v.inicio, name="inicio"),
@@ -106,4 +107,15 @@ urlpatterns = [
     path("recurrentes/generar/", v.recurrentes_generar, name="recurrentes_generar"),
     path("reportes/", v.reportes, name="reportes"),
     path("marketing/", v.marketing_vista, name="marketing"),
+    # Remuneraciones
+    path("remuneraciones/trabajadores/", vr.trabajadores, name="remu_trabajadores"),
+    path("remuneraciones/trabajadores/nuevo/", vr.trabajador_form, name="remu_trabajador_nuevo"),
+    path("remuneraciones/trabajadores/<int:pk>/", vr.trabajador, name="remu_trabajador"),
+    path("remuneraciones/trabajadores/<int:pk>/editar/", vr.trabajador_form, name="remu_trabajador_editar"),
+    path("remuneraciones/liquidaciones/", vr.liquidaciones, name="remu_liquidaciones"),
+    path("remuneraciones/liquidaciones/<str:periodo>/", vr.proceso, name="remu_proceso"),
+    path("remuneraciones/liquidaciones/<str:periodo>/<slug:que>/", vr.proceso_archivo, name="remu_archivo"),
+    path("remuneraciones/liquidacion/<int:pk>/", vr.liquidacion, name="remu_liquidacion"),
+    path("remuneraciones/liquidacion/<int:pk>/pdf/", vr.liquidacion_pdf, name="remu_liquidacion_pdf"),
+    path("remuneraciones/parametros/", vr.parametros, name="remu_parametros"),
 ]

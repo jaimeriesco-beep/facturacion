@@ -87,7 +87,8 @@ def registrar(sociedad, tipo, monto, anio, mes=None, cuota=None, rol="", texto="
 
 
 def estimacion_f29(sociedad, anio, mes):
-    """Lo que la app sabe del F29 del mes: IVA débito, IVA crédito y retenciones de honorarios.
+    """Lo que la app sabe del F29 del mes: IVA débito, IVA crédito, retenciones de honorarios e impuesto único
+    retenido en las liquidaciones de sueldo.
     Es una referencia: el PPM, remanentes y otros conceptos se completan en el SII."""
     ventas = Documento.objects.filter(sociedad=sociedad, estado=Documento.EMITIDO, es_prueba=False,
                                       fecha_emision__year=anio, fecha_emision__month=mes)
@@ -96,6 +97,8 @@ def estimacion_f29(sociedad, anio, mes):
     compras = Compra.objects.filter(sociedad=sociedad, periodo=f"{anio}-{mes:02d}").exclude(estado_rcv="anulada")
     credito = sum(c.signo * c.iva for c in compras)
     retenciones = sum(c.retencion for c in compras.filter(tipo=BOLETA_HONORARIOS))
+    from .remuneraciones import impuesto_unico_mes
+    unico = impuesto_unico_mes(sociedad, anio, mes)
     return {"debito": debito, "credito": credito, "iva": max(debito - credito, 0),
-            "remanente": max(credito - debito, 0), "retenciones": retenciones,
-            "total": max(debito - credito, 0) + retenciones}
+            "remanente": max(credito - debito, 0), "retenciones": retenciones, "impuesto_unico": unico,
+            "total": max(debito - credito, 0) + retenciones + unico}
